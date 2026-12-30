@@ -27,8 +27,13 @@ code, comments or tests are used.
 - Deterministic in-process simulator covering seven scenarios: accepted,
   rejected, unavailable, timeout, protocol error, inconsistent response and
   invalid configuration.
-- `ophydra` CLI with `config validate`, `run <FILE>`, `demo`, shell
-  completions, man page, and human or stable JSON output.
+- `ophydra` CLI with `config validate`, `run <FILE>`, `demo`, `history
+  list|show`, `replay`, `export` (JSON/CSV/HTML), shell completions, man page,
+  and human or stable JSON output.
+- Versioned SQLite audit history (`ophydra-store`) with replayable validated
+  configuration snapshots and migration-safe schema handling.
+- HTML/CSV/JSON report rendering (`ophydra-report`) with HTML escaping, a
+  restrictive CSP and CSV formula-injection mitigation.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
@@ -51,21 +56,34 @@ cargo run -p ophydra-cli -- version
 # Validate the example laboratory configuration (no execution, no network)
 cargo run -p ophydra-cli -- config validate examples/lab.toml
 
-# Execute a validated laboratory configuration
+# Execute a validated laboratory configuration (saved to local history)
 cargo run -p ophydra-cli -- run examples/lab.toml
 
 # Run the deterministic simulation demo
 cargo run -p ophydra-cli -- demo
 
+# Inspect history, replay a stored configuration and export reports
+cargo run -p ophydra-cli -- history list
+cargo run -p ophydra-cli -- history show <RUN_ID>
+cargo run -p ophydra-cli -- replay <RUN_ID>
+cargo run -p ophydra-cli -- export <RUN_ID> --report html --output report.html
+
 # Machine-readable output
 cargo run -p ophydra-cli -- --format json run examples/lab.toml
 cargo run -p ophydra-cli -- --format json demo
+cargo run -p ophydra-cli -- --format json history list
 cargo run -p ophydra-cli -- --format json config validate examples/lab.toml
 
 # Shell completions and man page
 cargo run -p ophydra-cli -- completions bash
 cargo run -p ophydra-cli -- man
 ```
+
+Runs from `run` and `demo` are stored by default in a local SQLite history
+database (`--db <PATH>` or `OPHYDRA_DB`; otherwise the platform data directory).
+Use `--no-save` to skip persistence. The database contains only synthetic lab
+results and validated configuration snapshots; no real credentials exist in
+this milestone.
 
 After `cargo install --path crates/ophydra-cli` the binary is simply `ophydra`.
 
@@ -96,8 +114,12 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra --help` | Usage, options and exit codes. |
 | `ophydra version` | Version, commit, target triple and build profile. |
 | `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. No execution. |
-| `ophydra run <FILE>` | Validates and executes a laboratory configuration through the engine. |
-| `ophydra demo` | Built-in deterministic simulation across every scenario. |
+| `ophydra run <FILE>` | Validates and executes a laboratory configuration through the engine and saves it to history. |
+| `ophydra demo` | Built-in deterministic simulation across every scenario, saved to history. |
+| `ophydra history list [--limit N]` | List recent stored runs (human table or JSON). |
+| `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
+| `ophydra replay <RUN_ID>` | Re-validate and re-execute the stored configuration snapshot; links the new run via `replayed_from`. |
+| `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Export a stored run as JSON, CSV or a self-contained HTML report. |
 | `ophydra completions <SHELL>` | Shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Generated roff man page. |
 
@@ -107,6 +129,8 @@ Global options:
 - `--log-level error|warn|info|debug|trace` — diagnostics on **stderr**
   (default `warn`). At `debug` and above, structured audit events are logged
   as JSON lines.
+- `--db <PATH>` — SQLite history database path (overrides `OPHYDRA_DB` and the
+  platform default data directory).
 
 Exit codes: `0` success, valid configuration or completed run (even with
 failed/inconclusive findings), `1` invalid configuration, `2` operational or
@@ -160,9 +184,9 @@ ophydra/
 ├── docs/
 │   ├── vision.md / architecture.md / threat-model.md / roadmap.md
 │   ├── json-output.md
-│   ├── schema/                AuditResult, ValidationReport, BuildInfo, AuditEvent JSON Schemas
+│   ├── schema/                JSON Schemas (result, validation, build, event, history, stored run)
 │   ├── research/hydra-analysis.md
-│   └── decisions/0001..0007-*.md
+│   └── decisions/0001..0012-*.md
 ├── examples/lab.toml
 ├── fuzz/                      cargo-fuzz targets (parse_config, sanitize_text, identifiers)
 └── crates/
@@ -170,8 +194,14 @@ ophydra/
     ├── ophydra-lab/           deterministic simulator, scenarios, synthetic fixtures
     ├── ophydra-engine/        registry, lifecycle, bounded scheduler, cancellation
     ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
+    ├── ophydra-report/        JSON, CSV and self-contained HTML report renderers
+    ├── ophydra-store/         versioned SQLite audit history and migrations
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
+
+Phase 2 (adapter contract v2, live adapter review gate, TLS abstraction) and
+Phase 4 (plugin security model) are documented as **Proposed** ADRs
+(`docs/decisions/0009`–`0012`); they are not implemented or activated.
 
 ## Development
 
@@ -189,7 +219,7 @@ cargo +nightly fuzz run parse_config -- -runs=1000
 ```
 
 The canonical CI toolchain is Rust `1.100.1`; the `msrv` job also tests the
-declared `rust-version = "1.85"` on Rust 1.85.0. See [`fuzz/README.md`](fuzz/README.md)
+declared `rust-version = "1.89"` on Rust 1.89.0. See [`fuzz/README.md`](fuzz/README.md)
 for the fuzz targets and invariants.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)

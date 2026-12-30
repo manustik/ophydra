@@ -7,6 +7,12 @@ use anyhow::Context;
 use ophydra_core::config::{AuditConfig, CompiledConfig, ConfigIssue};
 use ophydra_engine::AdapterRegistry;
 
+/// Reads a configuration file as UTF-8 text.
+pub(crate) fn read_config_text(path: &Path) -> anyhow::Result<String> {
+    fs::read_to_string(path)
+        .with_context(|| format!("cannot read configuration file `{}`", path.display()))
+}
+
 /// Reads a TOML configuration file and validates it without executing anything.
 ///
 /// Operational errors (unreadable file) are returned as `Err`; invalid
@@ -15,8 +21,7 @@ pub(crate) fn load_config_file(
     path: &Path,
     registry: &AdapterRegistry,
 ) -> anyhow::Result<Result<CompiledConfig, Vec<ConfigIssue>>> {
-    let text = fs::read_to_string(path)
-        .with_context(|| format!("cannot read configuration file `{}`", path.display()))?;
+    let text = read_config_text(path)?;
     Ok(validate_text(&text, registry))
 }
 

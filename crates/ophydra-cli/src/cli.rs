@@ -13,6 +13,17 @@ pub enum OutputFormat {
     Json,
 }
 
+/// Report format for `ophydra export`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ReportFormat {
+    /// Stable `AuditResult` JSON.
+    Json,
+    /// One CSV row per finding.
+    Csv,
+    /// Self-contained HTML report with escaped values and no scripts.
+    Html,
+}
+
 /// Log verbosity written to stderr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LogLevel {
@@ -53,7 +64,8 @@ impl From<LogLevel> for tracing::Level {
 security auditing.\n\nThis milestone is simulation-only: Ophydra runs a deterministic, \
 in-process laboratory and never performs network access, credential guessing or real-world \
 authentication attempts.",
-    after_help = "Exit codes:\n  0  success (or configuration is valid)\n  1  configuration is invalid\n  2  operational or runtime failure"
+    after_help = "Exit codes:\n  0  success (or configuration is valid)\n  1  configuration is invalid\n  2  operational or runtime failure\n\n\
+Environment:\n  OPHYDRA_DB  Overrides the default SQLite history database path"
 )]
 pub struct Cli {
     /// Output format for command results.
@@ -63,6 +75,10 @@ pub struct Cli {
     /// Log verbosity written to stderr.
     #[arg(long, global = true, value_enum, default_value_t = LogLevel::Warn)]
     pub log_level: LogLevel,
+
+    /// Path to the SQLite history database (defaults to the platform data directory).
+    #[arg(long, global = true, value_name = "PATH")]
+    pub db: Option<PathBuf>,
 
     /// Command to execute.
     #[command(subcommand)]
@@ -86,10 +102,42 @@ pub enum Command {
     Run {
         /// Path to the TOML configuration file.
         file: PathBuf,
+        /// Do not save this run to the history database.
+        #[arg(long)]
+        no_save: bool,
     },
 
     /// Execute the built-in deterministic simulation and show its results.
-    Demo,
+    Demo {
+        /// Do not save this run to the history database.
+        #[arg(long)]
+        no_save: bool,
+    },
+
+    /// Inspect stored audit runs.
+    History {
+        /// History subcommand.
+        #[command(subcommand)]
+        command: HistoryCommand,
+    },
+
+    /// Re-execute the stored configuration snapshot of a previous run.
+    Replay {
+        /// Identifier of the run to replay.
+        run_id: String,
+    },
+
+    /// Export a stored run as JSON, CSV or HTML.
+    Export {
+        /// Identifier of the run to export.
+        run_id: String,
+        /// Report format.
+        #[arg(long, value_enum, default_value_t = ReportFormat::Json)]
+        report: ReportFormat,
+        /// Output file (defaults to stdout).
+        #[arg(long, value_name = "PATH")]
+        output: Option<PathBuf>,
+    },
 
     /// Generate shell completions to stdout.
     Completions {
@@ -109,5 +157,21 @@ pub enum ConfigCommand {
     Validate {
         /// Path to the TOML configuration file.
         file: PathBuf,
+    },
+}
+
+/// History subcommands.
+#[derive(Debug, Subcommand)]
+pub enum HistoryCommand {
+    /// List recent runs stored in the history database.
+    List {
+        /// Maximum number of runs to show.
+        #[arg(long, default_value_t = 20)]
+        limit: u32,
+    },
+    /// Show one stored run and its result.
+    Show {
+        /// Identifier of the run to show.
+        run_id: String,
     },
 }

@@ -134,6 +134,14 @@ impl fmt::Display for AuditRunId {
     }
 }
 
+impl FromStr for AuditRunId {
+    type Err = uuid::Error;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Ok(Self(Uuid::parse_str(raw.trim())?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,5 +179,14 @@ mod tests {
     #[test]
     fn generated_run_ids_are_unique() {
         assert_ne!(AuditRunId::generate(), AuditRunId::generate());
+    }
+
+    #[test]
+    fn run_ids_parse_and_format_round_trip() {
+        let id = AuditRunId::generate();
+        let text = id.to_string();
+        let parsed: AuditRunId = text.parse().expect("valid run id");
+        assert_eq!(parsed, id);
+        assert!("not-a-uuid".parse::<AuditRunId>().is_err());
     }
 }

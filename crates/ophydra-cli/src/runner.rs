@@ -1,16 +1,34 @@
-//! Shared execution path for `demo` and `run`: engine, Ctrl+C handling and output.
+//! Shared execution path for `demo`, `run` and `replay`: engine, Ctrl+C
+//! handling, optional persistence and output.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anyhow::Context;
 use ophydra_core::events::{AuditEvent, EventSink};
+use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{AuditPlan, AuditResult};
 use ophydra_core::policy::ScopePolicy;
 use ophydra_engine::{AdapterRegistry, Engine, RunControl};
+use ophydra_store::{RunSource, RunStore, StoredRun};
 
 use crate::cli::OutputFormat;
 use crate::output::render_result_human;
 
-/// Executes a validated plan through the engine and prints its result.
+/// Persistence settings for an executed run.
+pub(crate) struct PersistOptions {
+    /// Path to the SQLite history database.
+    pub(crate) db_path: PathBuf,
+    /// How the run was produced.
+    pub(crate) source: RunSource,
+    /// Validated configuration snapshot used to execute (and replay) the run.
+    pub(crate) config_toml: String,
+    /// Original run id when this execution is a replay.
+    pub(crate) replayed_from: Option<AuditRunId>,
+}
+
+/// Executes a validated plan through the engine, optionally saves it to the
+/// history database and prints its result.
 ///
 /// Cancellation via Ctrl+C is forwarded to the engine's [`RunControl`].
 pub(crate) async fn execute(
@@ -19,7 +37,18 @@ pub(crate) async fn execute(
     policy: &ScopePolicy,
     format: OutputFormat,
     heading: Option<&str>,
+    persist: Option<PersistOptions>,
 ) -> anyhow::Result<ExitCode> {
+    let store = match &persist {
+        Some(options) => Some(RunStore::open(&options.db_path).with_context(|| {
+            format!(
+                "cannot open history database `{}`",
+                options.db_path.display()
+            )
+        })?),
+        None => None,
+    };
+
     let engine = Engine::new(registry);
     let control = RunControl::new();
 
@@ -35,6 +64,23 @@ pub(crate) async fn execute(
     signal_task.abort();
 
     let result = outcome.map_err(|error| anyhow::anyhow!("audit run failed: {error}"))?;
+
+    if let (Some(store), Some(options)) = (store, persist) {
+        let stored = StoredRun::new(
+            result.clone(),
+            options.source,
+            options.config_toml,
+            options.replayed_from,
+        );
+        store.save_run(&stored).with_context(|| {
+            format!(
+                "cannot save run `{}` to history database `{}`",
+                result.run_id,
+                options.db_path.display()
+            )
+        })?;
+    }
+
     print_result(format, heading, &result)?;
     Ok(ExitCode::SUCCESS)
 }

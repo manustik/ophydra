@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ophydra:schema:stored-run:1",
+  "title": "Ophydra StoredRun",
+  "description": "Result of `ophydra history show --format json` (schema version 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "run_id",
+    "recorded_at",
+    "adapter",
+    "status",
+    "source",
+    "replayed_from",
+    "config_toml",
+    "result"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "adapter": {
+      "$ref": "#/$defs/identifier"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "created",
+        "validating",
+        "running",
+        "completed",
+        "cancelled",
+        "timed_out",
+        "failed"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": ["demo", "run", "replay"]
+    },
+    "replayed_from": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "format": "uuid"
+        }
+      ]
+    },
+    "config_toml": {
+      "type": "string",
+      "minLength": 1
+    },
+    "result": {
+      "$ref": "#/$defs/result"
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "adapter", "status", "findings", "summary"],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "adapter": {
+          "$ref": "#/$defs/identifier"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "created",
+            "validating",
+            "running",
+            "completed",
+            "cancelled",
+            "timed_out",
+            "failed"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "outcome", "error_category", "detail"],
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/identifier"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["passed", "failed", "inconclusive", "skipped", "not_applicable"]
+        },
+        "error_category": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "configuration",
+                "policy_denied",
+                "budget_exhausted",
+                "timeout",
+                "unavailable",
+                "protocol",
+                "cancelled",
+                "internal"
+              ]
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "passed",
+        "failed",
+        "inconclusive",
+        "skipped",
+        "not_applicable"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inconclusive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_applicable": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

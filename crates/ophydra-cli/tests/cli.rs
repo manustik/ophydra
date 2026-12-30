@@ -2,11 +2,32 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
+fn shared_test_db() -> PathBuf {
+    static DB: OnceLock<PathBuf> = OnceLock::new();
+    DB.get_or_init(|| {
+        std::env::temp_dir().join(format!("ophydra-cli-tests-{}.db", std::process::id()))
+    })
+    .clone()
+}
+
+fn fresh_db(label: &str) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
+    std::env::temp_dir().join(format!(
+        "ophydra-cli-{label}-{}-{unique}.db",
+        std::process::id()
+    ))
+}
+
 fn ophydra() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_ophydra"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ophydra"));
+    command.env("OPHYDRA_DB", shared_test_db());
+    command
 }
 
 fn run(args: &[&str]) -> Output {
@@ -61,6 +82,9 @@ fn help_lists_commands_and_safety_boundaries() {
         "config",
         "run",
         "demo",
+        "history",
+        "replay",
+        "export",
         "completions",
         "man",
         "simulation-only",
@@ -405,4 +429,235 @@ fn demo_runs_are_reproducible_except_for_the_run_id() {
     assert_eq!(first["status"], second["status"]);
     assert_eq!(first["findings"], second["findings"]);
     assert_eq!(first["summary"], second["summary"]);
+}
+
+#[test]
+fn run_and_demo_are_saved_and_listed_in_history() {
+    let db = fresh_db("history");
+    let db_text = db.to_str().expect("utf-8 path");
+    let demo_output = run(&["--db", db_text, "--format", "json", "demo"]);
+    assert!(
+        demo_output.status.success(),
+        "stderr: {}",
+        stderr(&demo_output)
+    );
+    let demo = json_stdout(&demo_output);
+    let run_output = run(&[
+        "--db",
+        db_text,
+        "--format",
+        "json",
+        "run",
+        example_config().to_str().expect("utf-8 path"),
+    ]);
+    assert!(
+        run_output.status.success(),
+        "stderr: {}",
+        stderr(&run_output)
+    );
+    let run_value = json_stdout(&run_output);
+    assert_ne!(demo["run_id"], run_value["run_id"]);
+
+    let list_output = run(&["--db", db_text, "--format", "json", "history", "list"]);
+    assert!(
+        list_output.status.success(),
+        "stderr: {}",
+        stderr(&list_output)
+    );
+    let list = json_stdout(&list_output);
+    let runs = list["runs"].as_array().expect("runs array");
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0]["run_id"], run_value["run_id"], "newest first");
+    assert_eq!(runs[0]["source"], "run");
+    assert_eq!(runs[0]["replayed_from"], Value::Null);
+    assert_eq!(runs[0]["summary"]["total"], 7);
+    assert_eq!(runs[1]["run_id"], demo["run_id"]);
+    assert_eq!(runs[1]["source"], "demo");
+
+    let human_list = run(&["--db", db_text, "history", "list", "--limit", "1"]);
+    assert!(human_list.status.success());
+    let text = stdout(&human_list);
+    assert!(text.contains("RUN ID"));
+    assert!(text.contains(run_value["run_id"].as_str().expect("run id")));
+    assert!(!text.contains(demo["run_id"].as_str().expect("demo id")));
+    let _ = std::fs::remove_file(&db);
+}
+
+#[test]
+fn history_show_and_no_save_flags() {
+    let db = fresh_db("show");
+    let db_text = db.to_str().expect("utf-8 path");
+    let run_output = run(&[
+        "--db",
+        db_text,
+        "--format",
+        "json",
+        "run",
+        example_config().to_str().expect("utf-8 path"),
+    ]);
+    assert!(run_output.status.success());
+    let result = json_stdout(&run_output);
+    let run_id = result["run_id"].as_str().expect("run id").to_owned();
+
+    let show_json = run(&[
+        "--db", db_text, "--format", "json", "history", "show", &run_id,
+    ]);
+    assert!(show_json.status.success(), "stderr: {}", stderr(&show_json));
+    let stored = json_stdout(&show_json);
+    assert_eq!(stored["run_id"], run_id);
+    assert_eq!(stored["status"], "completed");
+    assert_eq!(stored["source"], "run");
+    assert_eq!(stored["replayed_from"], Value::Null);
+    assert!(
+        stored["config_toml"]
+            .as_str()
+            .is_some_and(|config| config.contains("adapter = \"simulator\""))
+    );
+    assert_eq!(
+        stored["result"]["findings"]
+            .as_array()
+            .expect("findings")
+            .len(),
+        7
+    );
+    assert!(stored["recorded_at"].as_str().is_some());
+
+    let show_human = run(&["--db", db_text, "history", "show", &run_id]);
+    assert!(show_human.status.success());
+    let text = stdout(&show_human);
+    assert!(text.contains("recorded:"));
+    assert!(text.contains("source: run"));
+    assert!(text.contains("summary: total=7"));
+
+    let no_save_demo = run(&["--db", db_text, "demo", "--no-save"]);
+    assert!(no_save_demo.status.success());
+    let no_save_run = run(&[
+        "--db",
+        db_text,
+        "run",
+        example_config().to_str().expect("utf-8 path"),
+        "--no-save",
+    ]);
+    assert!(no_save_run.status.success());
+    let list = run(&["--db", db_text, "--format", "json", "history", "list"]);
+    assert_eq!(
+        json_stdout(&list)["runs"].as_array().expect("runs").len(),
+        1
+    );
+    let _ = std::fs::remove_file(&db);
+}
+
+#[test]
+fn replay_reexecutes_the_stored_configuration_and_links_the_run() {
+    let db = fresh_db("replay");
+    let db_text = db.to_str().expect("utf-8 path");
+    let first = run(&["--db", db_text, "--format", "json", "demo"]);
+    assert!(first.status.success(), "stderr: {}", stderr(&first));
+    let original = json_stdout(&first);
+    let original_id = original["run_id"].as_str().expect("run id").to_owned();
+
+    let replay_output = run(&["--db", db_text, "--format", "json", "replay", &original_id]);
+    assert!(
+        replay_output.status.success(),
+        "stderr: {}",
+        stderr(&replay_output)
+    );
+    let replayed = json_stdout(&replay_output);
+    assert_ne!(replayed["run_id"], original["run_id"]);
+    assert_eq!(replayed["findings"], original["findings"]);
+    assert_eq!(replayed["summary"], original["summary"]);
+    assert_eq!(replayed["status"], original["status"]);
+
+    let replayed_id = replayed["run_id"].as_str().expect("run id");
+    let show = run(&[
+        "--db",
+        db_text,
+        "--format",
+        "json",
+        "history",
+        "show",
+        replayed_id,
+    ]);
+    assert!(show.status.success());
+    let stored = json_stdout(&show);
+    assert_eq!(stored["source"], "replay");
+    assert_eq!(stored["replayed_from"], original["run_id"]);
+
+    let human = run(&["--db", db_text, "history", "show", replayed_id]);
+    assert!(human.status.success());
+    assert!(stdout(&human).contains("replayed_from:"));
+    let _ = std::fs::remove_file(&db);
+}
+
+#[test]
+fn export_renders_json_csv_and_html_to_stdout_and_files() {
+    let db = fresh_db("export");
+    let db_text = db.to_str().expect("utf-8 path");
+    let run_output = run(&["--db", db_text, "--format", "json", "demo"]);
+    assert!(run_output.status.success());
+    let result = json_stdout(&run_output);
+    let run_id = result["run_id"].as_str().expect("run id").to_owned();
+
+    let json_export = run(&["--db", db_text, "export", &run_id, "--report", "json"]);
+    assert!(json_export.status.success());
+    assert_eq!(json_stdout(&json_export), result);
+
+    let csv_export = run(&["--db", db_text, "export", &run_id, "--report", "csv"]);
+    assert!(csv_export.status.success());
+    let csv_text = stdout(&csv_export);
+    let mut lines = csv_text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("run_id,adapter,status,target,outcome,error_category,detail")
+    );
+    assert_eq!(lines.count(), 7);
+
+    let html_path = fresh_db("report").with_extension("html");
+    let html_export = run(&[
+        "--db",
+        db_text,
+        "export",
+        &run_id,
+        "--report",
+        "html",
+        "--output",
+        html_path.to_str().expect("utf-8 path"),
+    ]);
+    assert!(
+        html_export.status.success(),
+        "stderr: {}",
+        stderr(&html_export)
+    );
+    assert!(stdout(&html_export).is_empty());
+    let html = std::fs::read_to_string(&html_path).expect("html report written");
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    assert!(html.contains("lab-accepted"));
+    assert!(html.contains("default-src 'none'"));
+    assert!(!html.contains("<script"));
+    let _ = std::fs::remove_file(&db);
+    let _ = std::fs::remove_file(&html_path);
+}
+
+#[test]
+fn history_and_export_errors_are_operational_failures() {
+    let db = fresh_db("errors");
+    let db_text = db.to_str().expect("utf-8 path");
+    let missing_id = "00000000-0000-4000-8000-000000000000";
+    for args in [
+        vec!["--db", db_text, "history", "show", missing_id],
+        vec!["--db", db_text, "export", missing_id],
+        vec!["--db", db_text, "replay", missing_id],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "args: {args:?}");
+        assert!(stdout(&output).is_empty());
+        assert!(stderr(&output).contains("not found"));
+    }
+    let invalid_id = run(&["--db", db_text, "history", "show", "not-a-run-id"]);
+    assert_eq!(invalid_id.status.code(), Some(2));
+    assert!(stderr(&invalid_id).contains("invalid run id"));
+    let zero_limit = run(&["--db", db_text, "history", "list", "--limit", "0"]);
+    assert_eq!(zero_limit.status.code(), Some(2));
+    assert!(stderr(&zero_limit).contains("--limit"));
+    let _ = std::fs::remove_file(&db);
 }

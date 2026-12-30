@@ -3,23 +3,51 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use ophydra_store::RunSource;
+
 use crate::bootstrap::build_registry;
 use crate::cli::OutputFormat;
 use crate::commands::config_validate::print_invalid_config;
-use crate::config_io::load_config_file;
+use crate::config_io::{read_config_text, validate_text};
+use crate::db::resolve_db_path;
 use crate::exit;
-use crate::runner;
+use crate::runner::{self, PersistOptions};
 
 /// Loads, validates and executes a TOML configuration through the engine.
 ///
 /// Exit codes: `0` when the run completes (even if findings are failed or
 /// inconclusive), `1` when the configuration is invalid, `2` on operational or
-/// engine errors.
-pub async fn run(file: &Path, format: OutputFormat) -> anyhow::Result<ExitCode> {
+/// engine errors. Unless `--no-save` is given, the run and its configuration
+/// snapshot are stored in the history database.
+pub async fn run(
+    file: &Path,
+    format: OutputFormat,
+    no_save: bool,
+    db: Option<&Path>,
+) -> anyhow::Result<ExitCode> {
     let registry = build_registry()?;
-    match load_config_file(file, &registry)? {
+    let text = read_config_text(file)?;
+    match validate_text(&text, &registry) {
         Ok(compiled) => {
-            runner::execute(registry, &compiled.plan, &compiled.policy, format, None).await
+            let persist = if no_save {
+                None
+            } else {
+                Some(PersistOptions {
+                    db_path: resolve_db_path(db),
+                    source: RunSource::Run,
+                    config_toml: text,
+                    replayed_from: None,
+                })
+            };
+            runner::execute(
+                registry,
+                &compiled.plan,
+                &compiled.policy,
+                format,
+                None,
+                persist,
+            )
+            .await
         }
         Err(issues) => {
             print_invalid_config(file, &issues, format)?;

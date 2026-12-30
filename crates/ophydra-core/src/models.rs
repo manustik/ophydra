@@ -309,7 +309,7 @@ pub struct ExecutionContext {
 }
 
 /// Classification of a single target after an attempt finishes (or is interrupted).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditFinding {
     /// Target this finding belongs to.
     pub target: TargetId,
@@ -364,7 +364,7 @@ impl AuditFinding {
 }
 
 /// Aggregated counts derived from a list of findings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResultSummary {
     /// Total number of findings.
     pub total: usize,
@@ -402,7 +402,7 @@ impl ResultSummary {
 }
 
 /// Final structured result of an audit run.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AuditResult {
     /// Identifier of the run.
     pub run_id: AuditRunId,
@@ -570,6 +570,33 @@ mod tests {
         assert_eq!(summary.inconclusive, 1);
         assert_eq!(summary.skipped, 1);
         assert_eq!(summary.not_applicable, 1);
+    }
+
+    #[test]
+    fn audit_results_round_trip_through_json() {
+        let findings = vec![
+            AuditFinding {
+                target: target(),
+                outcome: CheckOutcome::Passed,
+                error_category: None,
+                detail: "accepted".to_owned(),
+            },
+            AuditFinding {
+                target: target(),
+                outcome: CheckOutcome::Inconclusive,
+                error_category: Some(ErrorCategory::Timeout),
+                detail: "timed out".to_owned(),
+            },
+        ];
+        let result = AuditResult::new(
+            AuditRunId::generate(),
+            AdapterId::new("simulator").expect("valid adapter"),
+            ExecutionStatus::Completed,
+            findings,
+        );
+        let json = serde_json::to_string(&result).expect("serializes");
+        let parsed: AuditResult = serde_json::from_str(&json).expect("deserializes");
+        assert_eq!(parsed, result);
     }
 
     #[test]

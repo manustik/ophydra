@@ -20,6 +20,8 @@ clap_mangen = "0.2"
 ophydra-core.workspace = true
 ophydra-engine.workspace = true
 ophydra-lab.workspace = true
+ophydra-report.workspace = true
+ophydra-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "signal"] }
