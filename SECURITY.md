@@ -128,7 +128,7 @@ Out of scope:
   `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`,
   `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `.gitattributes`, `.gitignore`,
   `docs/json-output.md`, `docs/schema/**`, `docs/releasing.md`,
-  `docs/threat-model.md` or `docs/decisions/**` until the
+  `docs/adapters.md`, `docs/threat-model.md` or `docs/decisions/**` until the
   maintainer has reviewed those changes and added the `security-approved`
   label. External contributors cannot add labels. After adding the label, the
   maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to
@@ -139,10 +139,14 @@ Out of scope:
   future versions fail closed. `replay` re-validates stored snapshots through
   the full compiler, policy authorization and adapter option validation.
   HTML reports escape all dynamic values and use a restrictive CSP; CSV
-  neutralizes formula-leading values. The proposed Phase 2/4 ADRs (0009–0012)
-  are design documents only and do not enable live adapters, network/TLS code
-  or plugin loading. ADR 0009 is implemented as metadata/versioning checks
-  only; the network scope types are inert and default-deny.
+  neutralizes formula-leading values. ADR 0009 is implemented as
+  metadata/versioning checks only and the network scope types are inert and
+  default-deny. ADR 0012 Stage 1 is implemented as an adapter author kit
+  (`ophydra-conformance` re-exports + `simulated_metadata`), `docs/adapters.md`
+  and a non-published simulated example crate; the default CLI does not load
+  external code. The remaining Phase 2/4 proposals (ADR 0010 live gate,
+  ADR 0011 TLS, ADR 0012 Stages 2–3 plugins) are design documents only and do
+  not enable live adapters, network/TLS code or plugin loading.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

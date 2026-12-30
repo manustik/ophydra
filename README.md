@@ -38,6 +38,10 @@ code, comments or tests are used.
   determinism, risk, check modes, config schema version) enforced by the engine
   and `ophydra-conformance` (ADR 0009), plus the inert default-deny network
   scope data model for future policy v2 (no network code).
+- Adapter author kit (`ophydra-conformance` re-exports + `simulated_metadata`),
+  guide [`docs/adapters.md`](docs/adapters.md) and a complete external simulated
+  adapter example (`examples/custom-adapter`, not published, not linked into the
+  default CLI; ADR 0012 Stage 1 — static integration only, no dynamic plugins).
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
@@ -205,10 +209,13 @@ ophydra/
 ├── docs/
 │   ├── vision.md / architecture.md / threat-model.md / roadmap.md
 │   ├── json-output.md
+│   ├── adapters.md            guide for external adapter authors (Stage 1 static integration)
 │   ├── schema/                JSON Schemas (result, validation, build, event, history, stored run)
 │   ├── research/hydra-analysis.md
 │   └── decisions/0001..0012-*.md
-├── examples/lab.toml
+├── examples/
+│   ├── lab.toml               example simulation configuration
+│   └── custom-adapter/        external simulated adapter example (publish = false)
 ├── fuzz/                      cargo-fuzz targets (parse_config, sanitize_text, identifiers)
 └── crates/
     ├── ophydra-core/          domain, policy, config, redaction, events, adapter trait, benches
@@ -221,10 +228,12 @@ ophydra/
 ```
 
 ADR 0009 (adapter contract v2 metadata) is accepted and implemented in
-v0.4.0. The live adapter review gate (ADR 0010), TLS abstraction (ADR 0011) and
-plugin security model (ADR 0012) remain **Proposed** and are not implemented or
-activated; the network scope model is inert and no live adapter, network/TLS
-code or plugin loading exists.
+v0.4.0. ADR 0012 Stage 1 (static external adapter author kit, guide and example)
+is accepted and implemented in v0.5.0. The live adapter review gate (ADR 0010),
+TLS abstraction (ADR 0011) and ADR 0012 Stages 2–3 (manifest discovery,
+out-of-process plugins, optional WASM) remain **Proposed** and are not
+implemented or activated; the network scope model is inert and no live adapter,
+network/TLS code or plugin loading exists.
 
 ## Development
 

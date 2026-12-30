@@ -121,9 +121,14 @@ Linux and Windows builds.
 - Report renderers must HTML-escape every dynamic value, keep the restrictive
   CSP with no scripts/external resources, quote CSV fields and neutralize
   formula-leading values. Add regression tests for injection strings.
-- Phase 2/4 design ADRs (0009–0012) are proposals only. Do not add live
-  adapters, network/TLS code, dynamic plugin loading or other gated features
-  without the explicit maintainer approval required by those ADRs.
+- Phase 2/4 design ADRs (0009–0012): ADR 0009 is implemented (metadata/
+  versioning), ADR 0012 Stage 1 is implemented (static external adapter author
+  kit/example), and the remaining proposals (ADR 0010 live gate, ADR 0011 TLS,
+  ADR 0012 Stages 2–3 plugins) are not active. Do not add live adapters,
+  network/TLS code, dynamic plugin loading or other gated features without the
+  explicit maintainer approval required by those ADRs. External adapter
+  contributions must follow `docs/adapters.md` and pass
+  `ophydra-conformance`.
 
 ## Architecture decisions
 
@@ -153,8 +158,8 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
    `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
    `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
    `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
-   `docs/schema/**`, `docs/releasing.md`, `docs/threat-model.md` or
-   `docs/decisions/**` make
+   `docs/schema/**`, `docs/releasing.md`, `docs/adapters.md`,
+   `docs/threat-model.md` or `docs/decisions/**` make
    `security-guard` fail until the maintainer has reviewed the changes, added
    the `security-approved` label and re-run the Security guard workflow.
    External contributors cannot add labels; this is expected, not a failure of

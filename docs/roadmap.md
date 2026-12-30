@@ -96,15 +96,21 @@ Remaining follow-ups for this phase (not blocking): optional retention/pruning
 policy, report branding/templates, and larger-history indexing after real
 usage feedback.
 
-## Phase 4 — Extensibility (design proposed, gate closed)
+## Phase 4 — Extensibility
 
-- Adapter registration for external crates (static, vetted) — approved
-  direction in ADR 0012 Stage 1, not yet implemented.
-- Versioned interfaces (ADR 0009 proposal).
-- Plugin security model (ADR 0012 proposal: out-of-process capability-scoped
-  plugins; WASM optional; dynamic library loading rejected) and compatibility
-  tests — requires explicit approval before activation.
-- Contributor documentation for external adapters.
+- Adapter registration for external crates (static, vetted) — **Stage 1
+  delivered in v0.5.0**: `ophydra-conformance` adapter author kit
+  (re-exports + `simulated_metadata`), `docs/adapters.md`, and
+  `examples/custom-adapter` registered through `AdapterRegistry` and tested in
+  workspace CI; not linked into the default CLI.
+- Versioned interfaces — contract v2 metadata/interface versioning delivered in
+  v0.4.0 (ADR 0009).
+- Out-of-process capability-scoped plugins, manifest discovery, signing,
+  optional WASM and compatibility tests — ADR 0012 Stages 2–3 remain
+  **Proposed / gate closed**; require explicit maintainer approval, a
+  signature/manifest ADR and threat-model update before activation.
+- Contributor documentation for external adapters — delivered in v0.5.0
+  (`docs/adapters.md`).
 
 ## Phase 5 — Operational tooling (evaluate)
 
