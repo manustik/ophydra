@@ -15,8 +15,9 @@ Release engineering: downloadable, verifiable binaries published from tags.
 
 - `.github/workflows/release.yml`: on `v*` tag push (and manual dispatch for a
   build-only dry run) builds, packages, attests and publishes prebuilt
-  binaries for Linux x86_64/aarch64 (static musl, cross-built with
-  `cargo-zigbuild`), Windows x86_64 (MSVC) and macOS x86_64/aarch64. Archives
+  binaries for Linux x86_64/aarch64 (static musl) and macOS x86_64/aarch64
+  (all cross-built on Ubuntu 22.04 with `cargo-zigbuild`), plus Windows
+  x86_64 (MSVC). Archives
   contain the binary, LICENSE, README and CHANGELOG. A `publish` job (tags
   only) aggregates `SHA256SUMS`, verifies them with `sha256sum -c` and
   uploads the archives plus checksums to the GitHub Release.
