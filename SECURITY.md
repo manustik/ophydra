@@ -8,47 +8,160 @@
 
 ## Reporting a vulnerability
 
-Please report suspected vulnerabilities privately through GitHub Security
-Advisories ("Report a vulnerability" in the repository Security tab) rather
-than opening a public issue. Include:
+**Please do not open a public GitHub issue, discussion or pull request for
+security vulnerabilities.**
 
-- affected version or commit;
-- reproduction steps or a minimal proof of concept;
-- impact assessment;
-- whether the issue involves a bypass of policy, redaction, classification,
-  cancellation, deadlines or parser robustness.
+Use GitHub's private vulnerability reporting:
 
-Do not include real credentials, tokens or personal data in reports. Use
-synthetic examples.
+1. Go to the repository's **Security** tab
+   (<https://github.com/manustik/ophydra/security>).
+2. Click **Report a vulnerability** (GitHub Security Advisories) or use
+   <https://github.com/manustik/ophydra/security/advisories/new>.
+3. Include:
+   - affected version/commit and component (core, engine, lab, CLI, CI/tooling);
+   - reproduction steps or a minimal proof of concept;
+   - impact and realistic attack scenario;
+   - any suggested fix or mitigation.
+
+Do not include real credentials, tokens or personal data in reports. Ophydra
+milestone 1 is simulation-only; use synthetic examples and fixture values.
+
+Please give us reasonable time to investigate and release a fix before public
+disclosure. We aim to acknowledge reports within a few working days and agree on
+a disclosure timeline (usually up to 90 days). Credit is given in the advisory
+and release notes unless you prefer to stay anonymous.
 
 ## Scope
 
 Milestone 1 is a deterministic, in-process simulation tool. It performs no
-network access and handles no real credentials. In-scope examples:
+network access and handles no real credentials. In scope:
 
-- bypassing `ScopePolicy` authorization or execution budgets;
-- mapping an error/timeout/malformed response to `passed` or `failed`;
+- bypassing `ScopePolicy` authorization (allowlist/default-deny) or execution
+  budgets;
+- mapping an error, timeout, malformed or inconsistent response to `passed` or
+  `failed`, or otherwise spoofing check outcomes;
 - leaks of `SecretString`, synthetic fixture values or credential-like values
-  into stdout, stderr, events, errors or JSON;
-- panics or unbounded resource use caused by malformed configuration;
-- adapter panics or hangs that escape engine isolation;
-- dependency vulnerabilities (also tracked by `cargo-deny`).
+  into stdout, stderr, events, errors, panic output or JSON;
+- panics, hangs or unbounded resource use caused by malformed configuration or
+  adapter responses escaping engine isolation (bounded concurrency, per-attempt
+  timeout, total deadline, cancellation);
+- vulnerabilities in CLI parsing, configuration validation or output formatting;
+- vulnerabilities in repository automation, CI workflows, dependency handling or
+  published package contents.
 
-Out of scope: issues that require modifying the binary or configuration
-outside the documented contracts, and anything related to live network
-auditing (not implemented in this milestone).
+Out of scope:
 
-## Security design summary
+- live network auditing, credential lists or live authentication attempts (not
+  implemented in this milestone);
+- issues that require modifying the binary or configuration outside documented
+  contracts;
+- third-party services, GitHub itself, or upstream dependencies (report those to
+  their vendors; Dependabot and `cargo deny` track dependency advisories);
+- heuristic redaction missing an unlabeled secret in free-form text when no
+  secret-like key or URL userinfo is present (documented limitation in
+  `docs/threat-model.md`).
 
-- Default-deny target allowlist and laboratory-only execution mode.
-- Policy authorization produces an `AuthorizedPlan` required by the engine.
-- Errors are categorized and never classified as legitimate `passed`/`failed`
-  outcomes.
-- Bounded concurrency, per-attempt timeouts, total run deadline and future-drop
-  cancellation.
-- Centralized redaction rules and `SecretString`.
-- `#![forbid(unsafe_code)]` workspace lint, minimal dependency tree,
-  `Cargo.lock` committed, `cargo-deny` checks in CI.
+## How the repository and releases are protected
 
-See `docs/threat-model.md` for the full threat model and ADRs 0003–0006 for
-the details.
+### Repository governance
+
+- `main` is protected by the active repository ruleset `protect-main`:
+  - changes go through a pull request and require the checks
+    `quality (ubuntu-latest)`, `quality (windows-latest)`, `cargo-deny`,
+    `dependency-review` and `security-guard`;
+  - required checks are strict (the branch must be up to date), review
+    conversations must be resolved, and stale reviews are dismissed on new
+    pushes;
+  - force pushes and branch deletion are blocked and linear history is required
+    (merge commits disabled; squash and rebase merges allowed; head branches are
+    deleted automatically on merge).
+- Release tags matching `refs/tags/v*` are protected against deletion and
+  updates.
+- Only the maintainer (@manustik) has write access; external contributors work
+  from forks. The single maintainer retains an explicit admin bypass on the
+  `main` ruleset for maintenance; external contributors cannot bypass rules and
+  must use pull requests with the required checks. CODEOWNERS assigns
+  `@manustik` as owner of the repository.
+- GitHub Discussions is enabled for questions and ideas; the wiki and projects
+  are disabled so documentation and planning live in reviewed files.
+- Secret scanning with push protection, Dependabot alerts, automated security
+  fixes (Dependabot security updates) and private vulnerability reporting are
+  enabled. Dependabot version updates for Cargo and GitHub Actions are
+  configured in `.github/dependabot.yml` (weekly, grouped, capped at five open
+  PRs per ecosystem). Dependabot PRs pass through the same checks and review as
+  any other change.
+- Commits are expected to carry a DCO `Signed-off-by:` trailer
+  (`git commit -s`), and web-based commits require sign-off.
+
+### GitHub Actions
+
+- Default workflow permissions are **read-only**; Actions cannot approve pull
+  requests. Every workflow declares its own least-privilege `permissions`.
+- Repository-level **SHA pinning enforcement** is enabled: every third-party
+  action must be pinned to a full commit SHA. No workflow uses
+  `pull_request_target`, repository secrets or publishing tokens.
+- Pull request workflows run from forks without repository secrets. CI runs
+  formatting, Clippy with `-D warnings`, tests, build and rustdoc with `-D
+  warnings` on Ubuntu and Windows, plus `cargo-deny` (advisories, licenses, bans
+  and sources). Dependency review fails PRs that introduce high-severity
+  vulnerable dependencies. OpenSSF Scorecard runs on pushes to `main`, branch
+  protection changes, a weekly schedule and manual dispatch.
+- A **base-branch security guard** (`.github/workflows/security-guard.yml`,
+  required status check `security-guard`) runs with `workflow_run` from the
+  protected default branch after `CI` finishes on a pull request, so a PR cannot
+  change the guard for itself. It never checks out or executes pull request
+  code, uses no third-party actions and no repository secrets; it reads the PR
+  file list and labels through the API with read-only permissions (plus
+  `checks: write` only to publish its own `security-guard` check run on the PR
+  head commit). It fails if the PR touches `.github/**`, `crates/**`,
+  `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`,
+  `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`,
+  `.gitattributes`, `.gitignore`, `docs/json-output.md`, `docs/threat-model.md`
+  or `docs/decisions/**` until the maintainer has reviewed those changes and
+  added the `security-approved` label. External contributors cannot add labels.
+  After adding the label, the maintainer re-runs the Security guard workflow
+  (`gh run rerun <run-id>`) to publish the passing check.
+- CI has no publishing rights: even a tampered CI run cannot publish a crate,
+  create a release or modify protected release tags. Releases are created
+  manually by the maintainer from a reviewed `main`; there is no crates.io token
+  in CI.
+
+### Limits of in-repo CI
+
+Workflows live in this repository, so a pull request can propose changes to
+them. External contributors cannot merge or push to `main`, and the required
+`security-guard` check runs from the base branch and requires the
+`security-approved` label for CI/security/source/test/dependency files. That
+makes CI tampering an explicit, reviewed maintainer decision rather than a
+silent bypass. A self-hosted "auto-restore" workflow would not be a real
+security boundary because anyone able to merge workflow changes could disable it
+first. On a personal-account repository the rulesets API does not provide
+organization-level "workflows from another repository" enforcement; if Ophydra
+moves to an organization, requiring a workflow from a separate org-owned
+repository is a recommended next hardening step.
+
+## Handling test fixtures and malicious samples
+
+Ophydra never uses real credentials, personal data or executable malware in
+tests, fixtures, issues or pull requests. Milestone 1 fixtures are synthetic
+(simulator scenarios and a synthetic identity whose fixture value is wrapped in
+`SecretString`). Defang any example hostnames or addresses and clearly mark
+samples as synthetic.
+
+## Safe harbor
+
+We support good-faith security research on Ophydra itself. If you act in good
+faith, avoid privacy violations, data destruction and disruption of others'
+systems, and report findings privately, we will not pursue legal action or ask
+GitHub to take action against your account.
+
+## Incident response reminder
+
+If you believe a machine, dependency account or repository was compromised:
+
+- keep affected repositories closed to agents and automation until reviewed;
+- on a potentially infected machine, inspect for credential-exfiltration and
+  revocation-triggered payloads before rotating tokens; isolate the host and
+  consult a trusted incident responder;
+- rotate tokens from a clean device, then remove injected workflows or
+  configuration and unknown repositories.

@@ -1,0 +1,12 @@
+# Default owner for everything in this repository.
+* @manustik
+
+# Governance, CI and security surface.
+/.github/ @manustik
+/crates/ @manustik
+/docs/ @manustik
+/Cargo.toml @manustik
+/Cargo.lock @manustik
+/deny.toml @manustik
+/CONTRIBUTING.md @manustik
+/SECURITY.md @manustik

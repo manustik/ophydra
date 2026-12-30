@@ -1,0 +1,60 @@
+# Changelog
+
+All notable changes to Ophydra are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-30
+
+Milestone 1: Core + Simulation Lab (simulation-only, no network access).
+
+### Added
+
+- Rust workspace with `ophydra-core`, `ophydra-lab`, `ophydra-engine` and
+  `ophydra-cli`; pinned Rust `1.100.1` toolchain and `Cargo.lock`.
+- `ophydra-core`: typed identifiers and domain models, explicit execution
+  state machine, `CheckOutcome`/`ErrorCategory` taxonomy, default-deny
+  `ScopePolicy` with `AuthorizedPlan`, strict TOML configuration compilation,
+  centralized redaction (`SecretString`, `sanitize_text`, `sanitize_metadata`),
+  structured `AuditEvent`s and the static `ProtocolAdapter` contract.
+- `ophydra-lab`: deterministic in-process simulator covering `accepted`,
+  `rejected`, `unavailable`, `timeout`, `protocol_error`,
+  `inconsistent_response` and `invalid_config`; synthetic fixtures only.
+- `ophydra-engine`: static `AdapterRegistry`, bounded `JoinSet` scheduler,
+  per-attempt timeout, total run deadline, `RunControl` cancellation, panic
+  isolation, deterministic findings and structured events.
+- `ophydra-cli`: `ophydra --help`, `version`, `config validate <FILE>` and
+  `demo`; human and stable JSON output; logs and audit events only on stderr;
+  documented exit codes.
+- Tests: unit, property-based (proptest), engine concurrency/cancellation/
+  deadline/panic tests with paused Tokio time, simulator tests and CLI
+  end-to-end tests (83 tests).
+- Documentation: README, CONTRIBUTING, SECURITY, vision, architecture, threat
+  model, roadmap, JSON output contract, THC Hydra v9.9 reference analysis and
+  ADRs 0001–0006.
+- Governance: Apache-2.0 license, Contributor Covenant 2.1, issue forms and PR
+  template, CODEOWNERS, Dependabot (Cargo and GitHub Actions), OpenSSF
+  Scorecard, dependency review, base-branch `security-guard` workflow, and
+  protected `main` and `v*` tags through repository rulesets.
+- CI: formatting, Clippy (`-D warnings`), tests, build and rustdoc (`-D
+  warnings`) on Ubuntu and Windows, plus `cargo-deny` (advisories, licenses,
+  bans, sources).
+
+### Security
+
+- Milestone 1 is simulation-only: no network access, TLS, database,
+  credential lists or real authentication attempts.
+- Policy authorization is enforced by the engine, not only by the CLI; errors
+  are never classified as `passed` or `failed`.
+- Bounded concurrency, per-attempt timeouts, total deadline, future-drop
+  cancellation and panic isolation for adapter code.
+- Repository hardening: read-only default workflow permissions, SHA-pinned
+  third-party actions, no repository secrets in CI, secret scanning with push
+  protection, Dependabot alerts and security updates, and private vulnerability
+  reporting.
+
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/manustik/ophydra/releases/tag/v0.1.0

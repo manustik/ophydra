@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a bug in Ophydra (NOT a security vulnerability in Ophydra itself).
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. If this is a security vulnerability **in Ophydra**, do not open a public issue: report it privately at https://github.com/manustik/ophydra/security/advisories/new (see SECURITY.md).
+
+        Ophydra milestone 1 is simulation-only. Do not include real credentials, tokens, personal data or real target details; use synthetic fixtures or minimal examples.
+  - type: input
+    id: version
+    attributes:
+      label: Ophydra version / commit
+      placeholder: "0.1.0 or commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - ophydra-core (domain, policy, config, redaction, adapter contract)
+        - ophydra-engine (scheduler, deadlines, cancellation, events)
+        - ophydra-lab (simulator and scenarios)
+        - ophydra-cli (commands, output, logging)
+        - docs / examples / CI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the observed behaviour, the expected behaviour and the impact.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Command, configuration snippet or failing test. Use synthetic data only.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS, Rust version (rustc --version), target triple"

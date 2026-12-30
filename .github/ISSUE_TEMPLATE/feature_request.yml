@@ -1,0 +1,49 @@
+name: Feature request
+description: Propose a capability, documentation improvement or roadmap item.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Ophydra. For large changes, open an issue first so scope and security trade-offs can be aligned.
+
+        Reminder: milestone 1 is simulation-only. Proposals for live protocol adapters require a separate security and authorization review (see SECURITY.md); do not include real credentials or targets.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem should this solve and for whom?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work? Which crate or command does it touch? Does it change the adapter contract, policy model or JSON output?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, trade-offs or existing tools.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Domain model / policy / configuration
+        - Engine (concurrency, cancellation, deadlines, events)
+        - Simulator / laboratory scenarios
+        - CLI / output formats / diagnostics
+        - Documentation / community / CI
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I am willing to work on a PR for this (with guidance if needed).
