@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
+Release engineering: native Linux packages, crates.io Trusted Publishing
+workflow and macOS runtime smoke workflow.
+
+### Added
+
+- **Linux packages**: the release workflow now builds `.deb` and `.rpm`
+  packages for `amd64`/`arm64` from the static musl binaries using `nfpm`
+  (`packaging/nfpm.yaml`), installs the binary in `/usr/bin/ophydra` and ships
+  `LICENSE`, `README.md` and `CHANGELOG.md` under `/usr/share/doc/ophydra/`.
+  Packages are checksummed into `SHA256SUMS`, attached to the GitHub Release
+  and smoke-tested by installing and running them inside Ubuntu 22.04 and
+  Fedora containers.
+- **`.github/workflows/publish-crates.yml`**: manual, tag-based crates.io
+  publication using Trusted Publishing (GitHub OIDC via
+  `rust-lang/crates-io-auth-action`, no stored tokens), publishing crates in
+  dependency order (`ophydra-core`, `ophydra-lab`, `ophydra-engine`,
+  `ophydra-conformance`, `ophydra-report`, `ophydra-store`, `ophydra-cli`) and
+  waiting for each crate to become visible. It is never triggered by a tag
+  push; the maintainer must configure Trusted Publishers on crates.io first.
+- **`.github/workflows/macos-smoke.yml`**: runs after a release is published
+  (or manually for a tag) on a macOS runner, downloads the macOS archives and
+  executes the native binary (`version`, `demo --no-save`,
+  `--format json run examples/lab.toml --no-save`); on Apple Silicon with
+  Rosetta available it also runs the x86_64 binary, otherwise it verifies both
+  Mach-O binaries with `file`.
+- `docs/releasing.md`: release guide covering version bumps, tags, release
+  assets, Linux packages, crates.io Trusted Publishing setup, macOS smoke
+  verification and sensitive-data rules.
+- `packaging/**` and `docs/releasing.md` added to the `security-guard`
+  sensitive paths and documented in `SECURITY.md`/`CONTRIBUTING.md`.
+- Crate manifests carry `readme = "../../README.md"` and workspace path
+  dependencies now include matching versions so `cargo publish`/`cargo package`
+  produce complete crates.
+
+### Changed
+
+- Workspace version bumped to `0.4.1`.
+- Release workflow's `publish` job now waits for the `packages` job and uploads
+  `.deb`/`.rpm` archives alongside the portable archives and `SHA256SUMS`.
+- Docs updated: README distribution section, architecture, roadmap, SECURITY,
+  CONTRIBUTING, ADR 0008.
+
 ## [0.4.0] - 2026-12-30
 
 Phase 2 implementation in laboratory mode: adapter contract v2 metadata and the
@@ -238,7 +282,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/manustik/ophydra/releases/tag/v0.4.1
 [0.4.0]: https://github.com/manustik/ophydra/releases/tag/v0.4.0
 [0.3.0]: https://github.com/manustik/ophydra/releases/tag/v0.3.0
 [0.2.1]: https://github.com/manustik/ophydra/releases/tag/v0.2.1

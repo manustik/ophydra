@@ -321,8 +321,15 @@ binary is statically linked and runs `version`, `demo` and
 `run examples/lab.toml` inside Ubuntu 22.04/24.04, Debian 12, Fedora, Kali
 Rolling and Alpine containers. The tag-gated `publish` job aggregates
 `SHA256SUMS`, verifies them and uploads the archives and checksums to the
-GitHub Release. No crates.io or other registry publishing is configured. See
-ADR 0008 for the rationale.
+GitHub Release. The `packages` job builds `.deb`/`.rpm` packages for
+amd64/arm64 from the same static Linux binaries with `nfpm`
+(`packaging/nfpm.yaml`), smoke-tests installation in Ubuntu 22.04 and Fedora
+containers, and adds them to the release and `SHA256SUMS`.
+`.github/workflows/publish-crates.yml` provides a manual, tag-based crates.io
+Trusted Publishing workflow (no stored tokens; requires maintainer crates.io
+configuration) and `macos-smoke.yml` executes the macOS binaries on a macOS
+runner after publication when capacity permits. See ADR 0008 and
+`docs/releasing.md`.
 
 ## Dependencies
 

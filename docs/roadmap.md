@@ -38,8 +38,15 @@ external targets, persistence, API, dashboard, plugin loading.
 - `SHA256SUMS`, GitHub build provenance attestations and container smoke tests
   (Ubuntu 22.04/24.04, Debian 12, Fedora, Kali Rolling, Alpine) for the Linux
   x86_64 static binary.
-- crates.io publication, `.deb`/`.rpm` packages and Homebrew remain future
-  work requiring explicit maintainer approval.
+- `.deb`/`.rpm` packages (amd64/arm64) generated from the same static binaries
+  with `nfpm`, smoke-tested in Ubuntu/Fedora containers and published with
+  `SHA256SUMS` (v0.4.1).
+- Manual tag-based crates.io Trusted Publishing workflow
+  (`publish-crates.yml`, no stored tokens) and macOS runtime smoke workflow
+  (`macos-smoke.yml`) added in v0.4.1; crates.io publication still requires
+  maintainer Trusted Publisher configuration and explicit workflow dispatch.
+- Homebrew tap and binary signing/notarization remain future work requiring
+  maintainer approval and certificates/secrets.
 
 ## Phase 2 - Protocol architecture
 

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "JSON, CSV and HTML report rendering for Ophydra audit results"
+readme = "../../README.md"
 
 [dependencies]
 ophydra-core.workspace = true

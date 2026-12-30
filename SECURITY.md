@@ -124,10 +124,11 @@ Out of scope:
   file list and labels through the API with read-only permissions (plus
   `checks: write` only to publish its own `security-guard` check run on the PR
   head commit). It fails if the PR touches `.github/**`, `crates/**`,
-  `fuzz/**`, `scripts/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
-  `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
-  `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
-  `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` until the
+  `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `Cargo.toml`,
+  `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`,
+  `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `.gitattributes`, `.gitignore`,
+  `docs/json-output.md`, `docs/schema/**`, `docs/releasing.md`,
+  `docs/threat-model.md` or `docs/decisions/**` until the
   maintainer has reviewed those changes and added the `security-approved`
   label. External contributors cannot add labels. After adding the label, the
   maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to
@@ -149,10 +150,22 @@ Out of scope:
   receive `id-token: write` and `attestations: write` only to create GitHub
   build provenance attestations; the Linux x86_64 static musl archive is
   smoke-tested in Ubuntu 22.04/24.04, Debian 12, Fedora, Kali Rolling and
-  Alpine containers. Only the tag-gated `publish` job has `contents: write`,
-  scoped to verifying `SHA256SUMS` and uploading archives/checksums to the
-  GitHub Release. There are no personal access tokens, crates.io tokens or
-  other registry credentials in CI.
+  Alpine containers. The `packages` job builds `.deb`/`.rpm` packages from the
+  verified static Linux archives with `nfpm` and smoke-tests installation and
+  execution in Ubuntu 22.04 and Fedora containers. Only the tag-gated
+  `publish` job has `contents: write`, scoped to verifying `SHA256SUMS` and
+  uploading archives, packages and checksums to the GitHub Release.
+- `.github/workflows/publish-crates.yml` is manual-only (never triggered by a
+  tag push). It uses crates.io Trusted Publishing through GitHub OIDC with
+  `id-token: write` and `contents: read`; no crates.io token is stored in
+  GitHub. The maintainer must configure a Trusted Publisher for each crate on
+  crates.io; the workflow publishes in dependency order only after
+  fmt/clippy/test/rustdoc checks pass.
+- `.github/workflows/macos-smoke.yml` runs after a release is published (or
+  manually) on a macOS runner with read-only permissions to execute the
+  downloaded macOS archives (`version`, `demo`, `run`); it is not a release
+  gate. There are no personal access tokens, crates.io tokens or other
+  registry credentials stored in CI.
 
 ### Limits of in-repo CI
 

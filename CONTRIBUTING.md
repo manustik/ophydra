@@ -150,10 +150,11 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
    resolved review conversations, linear history (squash or rebase only), no
    force pushes and no branch deletion. Head branches are deleted on merge.
 6. **Sensitive paths:** pull requests touching `.github/**`, `crates/**`,
-   `fuzz/**`, `scripts/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+   `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
    `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
    `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
-   `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` make
+   `docs/schema/**`, `docs/releasing.md`, `docs/threat-model.md` or
+   `docs/decisions/**` make
    `security-guard` fail until the maintainer has reviewed the changes, added
    the `security-approved` label and re-run the Security guard workflow.
    External contributors cannot add labels; this is expected, not a failure of
@@ -165,19 +166,26 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
 
 ## Releases
 
-1. Bump `[workspace.package].version` in `Cargo.toml` (and `Cargo.lock`), move
-   `CHANGELOG.md` entries from `Unreleased` into the new version section, and
-   merge the change through a reviewed pull request.
+The complete maintainer checklist lives in [`docs/releasing.md`](docs/releasing.md).
+
+1. Bump `[workspace.package].version` in `Cargo.toml` (and workspace path
+   dependency versions, plus `Cargo.lock`), move `CHANGELOG.md` entries from
+   `Unreleased` into the new version section, and merge the change through a
+   reviewed pull request.
 2. Create and push an annotated tag `vX.Y.Z` from the reviewed `main` commit.
    Protected `v*` tags must never be moved or deleted.
 3. `.github/workflows/release.yml` builds Linux x86_64/aarch64 static musl,
-   Windows x86_64 and macOS x86_64/aarch64 archives, packages them with
-   `scripts/package_release.py`, attests build provenance, smoke-tests the
-   static Linux binary across Ubuntu/Debian/Fedora/Kali/Alpine containers and
-   publishes the archives plus `SHA256SUMS` to the GitHub Release.
-4. Redact or never include secrets in release notes. crates.io publication is
-   not automated: it requires explicit maintainer approval, Trusted Publishing
-   configuration and registration of any credential in the sensitive-data
+   Windows x86_64 and macOS x86_64/aarch64 archives, builds `.deb`/`.rpm`
+   packages for amd64/arm64 from the static binaries with `nfpm`, attests
+   build provenance, smoke-tests the Linux archives and packages across
+   Ubuntu/Debian/Fedora/Kali/Alpine containers and publishes archives, packages
+   plus `SHA256SUMS` to the GitHub Release. `macos-smoke.yml` verifies the
+   macOS binaries on a macOS runner when capacity is available.
+4. crates.io publication is a separate manual, tag-based Trusted Publishing
+   workflow (`publish-crates.yml`); it requires maintainer configuration of
+   Trusted Publishers for every crate on crates.io and explicit dispatch. No
+   tokens are stored in GitHub. Redact or never include secrets in release
+   notes, and register any credential created outside CI in the sensitive-data
    registry.
 
 ## License
