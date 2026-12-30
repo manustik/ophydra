@@ -1,13 +1,28 @@
-//! Reusable conformance suite for [`ProtocolAdapter`] implementations.
+//! Adapter author kit and reusable conformance suite for [`ProtocolAdapter`]
+//! implementations (ADR 0009 and ADR 0012 Stage 1).
 //!
-//! The suite exercises the observable contract from
-//! `docs/decisions/0004-adapter-contract.md` without knowing anything about a
-//! concrete protocol: metadata quality, simulation-only capabilities, strict
-//! and redacted configuration rejection, bounded execution, absence of panics,
-//! determinism and optional pending behaviour for simulated hung services.
+//! External adapter crates depend on this crate to get:
 //!
-//! It is intended for adapter crates (and the built-in simulator) to run in
-//! their test suites:
+//! - re-exports of the core modules an adapter needs (`models`, `traits`,
+//!   `ids`, `errors`, `events`, `policy`, `state`), plus `async_trait` and
+//!   `serde` re-exports so an adapter crate can implement the contract without
+//!   duplicating dependency declarations;
+//! - [`ADAPTER_INTERFACE_VERSION`] and [`simulated_metadata`] for building
+//!   conformant laboratory adapter metadata;
+//! - [`ConformanceSuite`], which exercises the observable contract from
+//!   ADR 0004/0009 without knowing anything about a concrete protocol:
+//!   metadata quality, simulation-only capabilities, strict and redacted
+//!   configuration rejection, bounded execution, absence of panics,
+//!   determinism and optional pending behaviour for simulated hung services.
+//!
+//! Adapters are registered statically through `ophydra-engine`'s
+//! `AdapterRegistry` in the binary that embeds them; the default `ophydra`
+//! CLI links only the built-in simulator. No dynamic loading or
+//! out-of-process plugin execution is performed by this crate (ADR 0012
+//! Stage 1; Stages 2–3 remain proposed).
+//!
+//! See `docs/adapters.md` and the complete example under
+//! `examples/custom-adapter`. Typical conformance usage:
 //!
 //! ```ignore
 //! let report = ConformanceSuite::new(adapter)
@@ -26,16 +41,62 @@ use std::time::Duration;
 use ophydra_core::errors::ErrorCategory;
 use ophydra_core::ids::{AdapterId, AuditRunId, TargetId};
 use ophydra_core::models::{
-    AdapterOptions, Determinism, ExecutionContext, ExecutionMode,
-    SUPPORTED_ADAPTER_INTERFACE_VERSION, TransportKind,
+    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuthMechanism, CheckMode, Determinism,
+    ExecutionContext, ExecutionMode, RiskProfile, SUPPORTED_ADAPTER_INTERFACE_VERSION,
+    TransportKind,
 };
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use tokio::time::timeout;
+
+/// Re-export of the async-trait attribute macro used to implement the adapter trait.
+pub use async_trait::async_trait;
+/// Re-export of the core modules an adapter author needs (errors, events, ids,
+/// models, policy, state and traits).
+pub use ophydra_core::{errors, events, ids, models, policy, state, traits};
+/// Re-export of `serde`, used to derive strict adapter option structures.
+pub use serde;
+
+/// Adapter interface version implemented by this kit.
+pub const ADAPTER_INTERFACE_VERSION: u16 = SUPPORTED_ADAPTER_INTERFACE_VERSION;
 
 /// Default maximum time a normal check may take before it is considered hung.
 pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// Default window used to probe options that are expected to remain pending.
 pub const DEFAULT_PENDING_PROBE: Duration = Duration::from_millis(50);
+
+/// Builds metadata for a deterministic, in-process simulated adapter.
+///
+/// The returned metadata declares `interface_version = ADAPTER_INTERFACE_VERSION`,
+/// `simulated = true`, `network_access = false`, `transport = in_process`,
+/// `synthetic` authentication, config schema version 1, deterministic
+/// behaviour, zero risk flags and `synthetic_handshake` check mode. Use a
+/// struct literal instead when an adapter needs different (reviewed)
+/// capabilities.
+#[must_use]
+pub fn simulated_metadata(
+    id: AdapterId,
+    name: impl Into<String>,
+    version: impl Into<String>,
+    description: impl Into<String>,
+) -> AdapterMetadata {
+    AdapterMetadata {
+        id,
+        name: name.into(),
+        version: version.into(),
+        interface_version: ADAPTER_INTERFACE_VERSION,
+        description: description.into(),
+        capabilities: AdapterCapabilities {
+            simulated: true,
+            network_access: false,
+            transport: TransportKind::InProcess,
+            authentication: vec![AuthMechanism::Synthetic],
+            config_schema_version: 1,
+            determinism: Determinism::Deterministic,
+            risk: RiskProfile::default(),
+            check_modes: vec![CheckMode::SyntheticHandshake],
+        },
+    }
+}
 
 /// A single failed conformance expectation.
 #[derive(Debug, Clone, PartialEq, Eq)]

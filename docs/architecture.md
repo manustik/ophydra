@@ -101,9 +101,13 @@ Orchestration over Tokio.
 
 ### `ophydra-conformance`
 
-Reusable conformance suite for `ProtocolAdapter` implementations (ADR 0007).
-It depends only on `ophydra-core`, Tokio time/rt and `serde_json`, and is run
-by adapter crates inside their own tests. `ConformanceSuite` is configured
+Adapter author kit and reusable conformance suite for `ProtocolAdapter`
+implementations (ADR 0007, ADR 0009, ADR 0012 Stage 1). Beyond
+`ConformanceSuite`, it re-exports the core modules (`errors`, `events`, `ids`,
+`models`, `policy`, `state`, `traits`), `async_trait` and `serde`, and provides
+`ADAPTER_INTERFACE_VERSION` plus `simulated_metadata(...)` for conformant
+in-process laboratory metadata. It depends only on `ophydra-core`, `serde`,
+`async-trait`, `serde_json` and Tokio time/rt. `ConformanceSuite` is configured
 with valid, pending and invalid option samples plus forbidden substrings and
 checks:
 
@@ -205,11 +209,19 @@ rendered from the stored `AuditResult` without re-executing anything.
   host/port/transport grants and default-deny authorization for future policy
   work. `ScopePolicy` defaults to `NetworkScope::deny_all()` and can attach an
   explicit scope with `with_network_scope`. No network code consumes it.
+- **ADR 0012 Stage 1 (static external adapters): accepted and implemented in
+  v0.5.0.** `docs/adapters.md` documents the author workflow; the published
+  `ophydra-conformance` crate is the author kit; `examples/custom-adapter` is a
+  non-published workspace example proving an external crate can implement the
+  contract, pass conformance and register statically through
+  `ophydra_engine::AdapterRegistry` without changing core or engine. The default
+  `ophydra` CLI still links only the built-in simulator.
 - **Still Proposed, not implemented or active:** ADR 0010 (live adapter
   security/authorization gate; scope policy v2 is a data model only), ADR 0011
-  (rustls TLS abstraction deferred until a reviewed adapter needs it) and ADR
-  0012 (staged plugin/extensibility model; dynamic loading rejected). There
-  are no live adapters, network/TLS code or plugin loading in the build.
+  (rustls TLS abstraction deferred until a reviewed adapter needs it), and ADR
+  0012 Stages 2–3 (manifest-based plugin discovery, signing, out-of-process
+  plugins, optional WASM; dynamic library loading rejected). There are no live
+  adapters, network/TLS code or plugin loading in the build.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit
@@ -281,6 +293,11 @@ never-started targets, `skipped`/`cancelled` on cancellation.
   `crates/ophydra-cli/tests/cli.rs` (including `run`, history, replay,
   export, completions and man). Tests isolate persistence with a per-process
   `OPHYDRA_DB` path or an explicit `--db` temporary database.
+- External adapter example: `examples/custom-adapter` (`publish = false`) is a
+  workspace member whose tests run `ophydra-conformance` and execute the
+  external simulated adapter through `ophydra-engine::Engine` using only the
+  public author kit (no core/engine changes). It is not linked into the default
+  CLI binary.
 - Persistence tests: `crates/ophydra-store/tests/store.rs` cover round trips,
   newest-first listing, duplicate ids, parent-directory creation, future
   schema rejection and corrupt-row handling.

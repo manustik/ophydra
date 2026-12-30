@@ -1,6 +1,6 @@
-# ADR 0012: Extensibility and plugin security model (proposal)
+# ADR 0012: Extensibility and plugin security model
 
-- **Status:** Proposed — design only; no plugin loading is implemented or enabled
+- **Status:** Stage 1 accepted and implemented in v0.5.0; Stages 2–3 remain Proposed — no dynamic plugin loading or out-of-process execution is active
 - **Date:** 2026-12-30
 - **Phase:** 4 (Extensibility)
 
@@ -106,3 +106,24 @@ maintainer approval.
   static external-crate support without opening a code-execution surface.
 - Third-party extensibility, if pursued, defaults to process isolation with
   explicit capabilities rather than in-process plugins.
+
+## Implementation notes (v0.5.0 — Stage 1 only)
+
+- `ophydra-conformance` 0.5.0 doubles as the **adapter author kit**: it
+  re-exports the core modules (`models`, `traits`, `ids`, `errors`, `events`,
+  `policy`, `state`), `async_trait` and `serde`, and provides
+  `ADAPTER_INTERFACE_VERSION` plus `simulated_metadata(...)` for conformant
+  laboratory metadata.
+- `docs/adapters.md` documents writing an external adapter crate, the contract
+  rules, conformance requirements, static registration and the review
+  checklist.
+- `examples/custom-adapter` (`ophydra-adapter-example`, `publish = false`) is
+  a workspace member that implements an external simulated adapter using only
+  the published adapter author kit and `ophydra-engine`; it passes
+  `ophydra-conformance` and runs through `Engine` in workspace CI. It is not
+  linked into the default `ophydra` CLI and is not published.
+- No manifest-based plugin discovery, signing, out-of-process protocol or WASM
+  runtime is implemented. Stage 2 (out-of-process capability-scoped plugins)
+  and Stage 3 (optional WASM) require explicit maintainer approval, a manifest
+  and signature ADR, threat-model update and separate compatibility tests
+  before activation.

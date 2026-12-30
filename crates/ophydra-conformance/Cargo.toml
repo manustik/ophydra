@@ -10,13 +10,13 @@ description = "Reusable ProtocolAdapter conformance suite for Ophydra"
 readme = "../../README.md"
 
 [dependencies]
+async-trait.workspace = true
 ophydra-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
-async-trait.workspace = true
-serde.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
 
 [lints]

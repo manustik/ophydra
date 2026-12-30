@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+Phase 4 — Stage 1: static external adapter support (no dynamic plugins,
+network/TLS or out-of-process execution).
+
+### Added
+
+- **Adapter author kit in `ophydra-conformance`**: re-exports the core modules
+  (`errors`, `events`, `ids`, `models`, `policy`, `state`, `traits`),
+  `async_trait` and `serde`; adds `ADAPTER_INTERFACE_VERSION` and
+  `simulated_metadata(...)` to build conformant deterministic in-process
+  laboratory metadata.
+- **`docs/adapters.md`**: guide for writing external adapter crates covering
+  the contract, strict options, outcome/error rules, cancellation/cleanup,
+  redaction, the conformance suite, static `AdapterRegistry` registration,
+  versioning and the review checklist (live adapters remain gated by ADR 0010).
+- **`examples/custom-adapter`** (`ophydra-adapter-example`, `publish = false`,
+  workspace member): complete external simulated adapter using only the
+  published author kit and `ophydra-engine`; tests prove it passes
+  `ophydra-conformance` and runs through `Engine` without any core/engine
+  changes. Not linked into the default `ophydra` CLI and not published.
+- ADR 0012 updated: Stage 1 accepted and implemented; Stages 2–3 (manifest
+  discovery, out-of-process plugins, signing, optional WASM) remain Proposed
+  and inactive.
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.5.0`.
+- `docs/adapters.md` added to the `security-guard` sensitive paths and
+  documented in SECURITY/CONTRIBUTING; README, architecture and roadmap
+  updated.
+- `ophydra-conformance` dependencies now include `serde` and `async-trait`
+  (previously dev-only) for the public re-exports.
+
 ## [0.4.2] - 2026-12-30
 
 ### Fixed
@@ -301,7 +335,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/manustik/ophydra/releases/tag/v0.5.0
 [0.4.2]: https://github.com/manustik/ophydra/releases/tag/v0.4.2
 [0.4.1]: https://github.com/manustik/ophydra/releases/tag/v0.4.1
 [0.4.0]: https://github.com/manustik/ophydra/releases/tag/v0.4.0
