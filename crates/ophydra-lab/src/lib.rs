@@ -1,8 +1,8 @@
 //! Deterministic, in-process simulated authentication laboratory.
 //!
-//! The crate provides [`SimulatedAuthAdapter`], a [`ProtocolAdapter`] that
-//! never touches the network and scripts deterministic outcomes for seven
-//! scenarios (see [`Scenario`]).
+//! The crate provides [`SimulatedAuthAdapter`], an implementation of
+//! [`ophydra_core::traits::ProtocolAdapter`] that never touches the network
+//! and scripts deterministic outcomes for seven scenarios (see [`Scenario`]).
 
 pub mod fixtures;
 pub mod scenarios;

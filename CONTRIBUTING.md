@@ -3,6 +3,10 @@
 Thank you for your interest in Ophydra. The project prioritises engineering
 quality, safety and clarity over feature quantity.
 
+Please read [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) and
+[`SECURITY.md`](SECURITY.md) first. Report vulnerabilities privately through
+GitHub Security Advisories, never as public issues or pull requests.
+
 ## Ground rules
 
 - Ophydra is for **authorized** security auditing. Milestone 1 is
@@ -12,35 +16,55 @@ quality, safety and clarity over feature quantity.
   authorization review and an accepted ADR first.
 - Do not copy code, comments or tests from THC Hydra (AGPL-3.0) or any other
   project without compatible licensing and explicit review.
+- Never include real credentials, tokens, personal data, private keys or real
+  target details in code, tests, fixtures, issues or pull requests. Use the
+  synthetic simulator fixtures or minimal synthetic examples.
 - Internal identifiers, source comments, documentation and commit messages are
   in English.
-- Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
-  `chore:`, `ci:`).
+- Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`,
+  `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`) and sign off every
+  commit under the [Developer Certificate of Origin](https://developercertificate.org/):
+  `git commit -s` adds the required `Signed-off-by:` trailer. By contributing you
+  agree your contributions are licensed under Apache-2.0 (inbound = outbound).
 - Write idiomatic Rust. `unsafe` code is forbidden at workspace level. Avoid
   `unwrap()`/`expect()` in production paths unless the invariant is documented
   and trivially verifiable.
 - New dependencies need a concrete reason and must pass `cargo deny check`.
+- Keep changes small and independently verifiable. Do not implement features
+  outside the current milestone without a documented value and maintainer
+  approval.
 
 ## Development setup
 
-- Rust `1.100.1` (see `rust-toolchain.toml`) with `rustfmt` and `clippy`.
+- Rust `1.100.1` (pinned in `rust-toolchain.toml`) with `rustfmt` and `clippy`.
+  This is the canonical CI toolchain; the crate declares `rust-version = 1.85`,
+  but formatting, Clippy and rustdoc gates are evaluated with `1.100.1`.
 - On Windows machines that only have the GNU host toolchain, run
   `rustup override set stable-x86_64-pc-windows-gnu` once in the repository.
 - Optional: `cargo install cargo-deny --locked` for supply-chain checks.
 
+```bash
+git clone https://github.com/manustik/ophydra.git
+cd ophydra
+cargo test --workspace --locked
+cargo run -p ophydra-cli -- demo
+```
+
 ## Quality gates
 
-Every change must pass:
+Every change must pass locally and in CI:
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
 ```
 
-CI runs these on Linux and Windows.
+CI runs the first five on Ubuntu and Windows; `cargo-deny` runs in its own
+job; dependency review runs on pull requests.
 
 ## Tests
 
@@ -52,21 +76,57 @@ CI runs these on Linux and Windows.
   and fast.
 - CLI behaviour is covered end to end in `crates/ophydra-cli/tests/cli.rs`.
 - Malformed input must never cause an uncontrolled panic.
+- Add a regression test for every bug fix.
+
+## Security and redaction rules
+
+- Never log, print, serialize or include secrets in error messages, events,
+  findings, panic output or fixtures. Wrap secret-like values in `SecretString`
+  and pass free-form text through the centralized redaction helpers.
+- Adapters must classify errors separately from legitimate outcomes; errors must
+  never become `passed` or `failed` (see ADR 0004).
+- Adapters must be cancel-safe: no detached tasks, and resources released when
+  the future is dropped.
+- Any change to policy, redaction, classification, concurrency, cancellation or
+  deadlines must update `docs/threat-model.md` if the security properties change
+  and add or update tests.
+- Security-sensitive changes are guarded by the `security-guard` check described
+  below.
 
 ## Architecture decisions
 
 Create a short ADR in `docs/decisions/` (next free number) for any decision
 with meaningful long-term impact, such as new crates, new dependencies with
 security relevance, output schema breaks, persistence, new execution modes or
-adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`
-and this repository's docs aligned with the implementation.
+adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
+`SECURITY.md` and `CHANGELOG.md` aligned with the implementation.
 
-## Pull requests
+## Pull requests and protected branches
 
-1. Branch from `main` (one branch/worktree per task).
-2. Keep changes small and independently verifiable.
-3. Update tests and documentation.
-4. Open a pull request; CI must be green before merge.
+1. Branch from `main` (one branch/worktree per task) or fork the repository.
+2. Keep changes small, update tests and documentation, and add a
+   `CHANGELOG.md` entry under `Unreleased` for user-facing changes.
+3. Sign off commits (`git commit -s`) and fill in the pull request template.
+4. Open a pull request. Required checks must be green before merge:
+   - `quality (ubuntu-latest)` and `quality (windows-latest)`;
+   - `cargo-deny`;
+   - `dependency-review`;
+   - `security-guard`.
+5. `main` is protected: pull request required, strict up-to-date checks,
+   resolved review conversations, linear history (squash or rebase only), no
+   force pushes and no branch deletion. Head branches are deleted on merge.
+6. **Sensitive paths:** pull requests touching `.github/**`, `crates/**`,
+   `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`,
+   `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`,
+   `.gitattributes`, `.gitignore`, `docs/json-output.md`, `docs/threat-model.md`
+   or `docs/decisions/**` make `security-guard` fail until the maintainer has
+   reviewed the changes, added the `security-approved` label and re-run the
+   Security guard workflow. External contributors cannot add labels; this is
+   expected, not a failure of your PR.
+7. Dependabot pull requests and external contributions follow the same review,
+   checks and guard rules.
+8. Only the maintainer merges to `main` and creates releases/tags from a
+   reviewed `main`. No workflow publishes packages or has registry tokens.
 
 ## License
 

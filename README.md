@@ -1,5 +1,8 @@
 # Ophydra
 
+[![CI](https://github.com/manustik/ophydra/actions/workflows/ci.yml/badge.svg)](https://github.com/manustik/ophydra/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 **One core. Multiple heads.** *(provisional tagline)*
 
 Ophydra is an open-source, memory-safe framework for **authorized** network
@@ -130,13 +133,37 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
-Architecture decisions are recorded in
+See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
+and [`SECURITY.md`](SECURITY.md); notable changes are tracked in
+[`CHANGELOG.md`](CHANGELOG.md). Architecture decisions are recorded in
 [`docs/decisions/`](docs/decisions/0001-initial-architecture.md), including the
 Apache-2.0 licensing rationale (ADR 0002).
+
+## Governance and repository protections
+
+- `main` is protected by the active `protect-main` ruleset: pull requests are
+  required, checks must be green and the branch up to date, review conversations
+  must be resolved, history is linear (squash or rebase only), and force pushes
+  and branch deletion are blocked. Required checks: `quality (ubuntu-latest)`,
+  `quality (windows-latest)`, `cargo-deny`, `dependency-review` and
+  `security-guard`.
+- Release tags matching `v*` are protected against deletion and updates.
+- Commits are signed off under the DCO (`git commit -s`); issues use forms and
+  blank issues are disabled; pull requests follow the repository template.
+- `security-guard` runs from the protected default branch after CI on a pull
+  request. It fails for changes to source, tests, examples, CI, dependencies,
+  security, contract or release files until the maintainer reviews them and adds
+  the `security-approved` label.
+- Secret scanning with push protection, Dependabot alerts and security updates,
+  private vulnerability reporting, read-only default workflow permissions and
+  SHA pinning enforcement for GitHub Actions are enabled. See
+  [`SECURITY.md`](SECURITY.md) for details.
+- Only the maintainer (@manustik) has write access; external contributors work
+  from forks and all CI has read-only permissions and no publishing tokens.
 
 ## Safety boundaries
 
