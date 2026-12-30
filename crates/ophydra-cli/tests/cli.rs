@@ -85,6 +85,7 @@ fn help_lists_commands_and_safety_boundaries() {
         "history",
         "replay",
         "export",
+        "serve",
         "completions",
         "man",
         "simulation-only",
@@ -636,6 +637,25 @@ fn export_renders_json_csv_and_html_to_stdout_and_files() {
     assert!(!html.contains("<script"));
     let _ = std::fs::remove_file(&db);
     let _ = std::fs::remove_file(&html_path);
+}
+
+#[test]
+fn serve_rejects_non_loopback_bind_addresses() {
+    let db = fresh_db("serve-bind");
+    let db_text = db.to_str().expect("utf-8 path");
+    for bind in ["0.0.0.0:7878", "[::]:7878", "192.168.1.10:7878"] {
+        let output = run(&["--db", db_text, "serve", "--bind", bind]);
+        assert_eq!(output.status.code(), Some(2), "bind: {bind}");
+        assert!(stdout(&output).is_empty(), "bind: {bind}");
+        let error = stderr(&output);
+        assert!(error.contains("non-loopback"), "bind: {bind}: {error}");
+    }
+    let help = run(&["serve", "--help"]);
+    assert!(help.status.success());
+    let help_text = stdout(&help);
+    assert!(help_text.contains("--bind"));
+    assert!(help_text.contains("127.0.0.1:7878"));
+    let _ = std::fs::remove_file(&db);
 }
 
 #[test]

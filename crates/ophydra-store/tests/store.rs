@@ -96,6 +96,9 @@ fn in_memory_store_round_trips_and_lists_runs() {
     assert_eq!(listed[0].replayed_from, Some(second.run_id));
     assert_eq!(listed[0].summary, second.result.summary);
 
+    let counts = store.count_by_status().expect("counts by status");
+    assert_eq!(counts, vec![(ExecutionStatus::Completed, 3)]);
+
     let limited = store.list_runs(2).expect("lists");
     assert_eq!(limited.len(), 2);
     assert!(store.list_runs(0).expect("lists").is_empty());

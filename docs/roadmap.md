@@ -112,11 +112,25 @@ usage feedback.
 - Contributor documentation for external adapters — delivered in v0.5.0
   (`docs/adapters.md`).
 
-## Phase 5 — Operational tooling (evaluate)
+## Phase 5 — Operational tooling
 
-- REST API, dashboard, remote laboratory management.
-- Prometheus metrics and OpenTelemetry integration.
-- Containerized test environments.
+- **Phase 5A delivered in v0.6.0 (ADR 0013):** local, loopback-only and
+  read-only operational tooling:
+  - `ophydra serve [--bind ADDR]` (default `127.0.0.1:7878`; non-loopback
+    binds rejected with exit code `2`).
+  - Server-rendered HTML dashboard (`/`) with inline CSS only, no JavaScript or
+    external resources and escaped values.
+  - Read-only JSON API: `/api/health`, `/api/runs?limit=N`, `/api/runs/{id}`,
+    `/api/runs/{id}/report/{json|csv|html}` with structured error bodies.
+  - Prometheus text metrics (`/metrics`): build info, history schema version,
+    total runs and runs by status.
+  - Host-header allowlist against DNS rebinding, security headers/CSP, no CORS.
+    No write endpoints, no audit execution over HTTP, no TLS or authentication.
+- Future increments (not scheduled, require separate ADR/review):
+  - Remote laboratory management / non-loopback API (authentication, TLS,
+    multi-user isolation).
+  - OpenTelemetry integration and additional metrics.
+  - Containerized test environments.
 
 Each phase requires ADRs for decisions with long-term impact and a threat
 model update before widening the security boundary.

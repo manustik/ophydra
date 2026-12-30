@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.3.x (persistence and reporting, simulation-only) | Yes |
-| 0.2.x | Best effort; upgrade recommended |
-| 0.1.x | Unsupported |
+| 0.6.x (local read-only API/dashboard/metrics, simulation-only) | Yes |
+| 0.5.x | Best effort; upgrade recommended |
+| 0.4.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -52,6 +52,11 @@ network access and handles no real credentials. In scope:
   handling, replay executing a tampered or unauthorized stored configuration,
   leakage of secrets into SQLite/config snapshots, HTML/script injection or CSV
   formula injection in exported reports;
+- local API/dashboard (`ophydra serve`): bypassing loopback-only bind
+  enforcement, `Host` header validation or security headers/CSP, cross-origin
+  access via missing CORS restrictions, script injection in the dashboard or
+  API HTML reports, unexpected write/execution capability, or disclosure of
+  internal details through API errors;
 - vulnerabilities in repository automation, CI workflows, dependency handling or
   published package contents.
 
@@ -144,9 +149,13 @@ Out of scope:
   default-deny. ADR 0012 Stage 1 is implemented as an adapter author kit
   (`ophydra-conformance` re-exports + `simulated_metadata`), `docs/adapters.md`
   and a non-published simulated example crate; the default CLI does not load
-  external code. The remaining Phase 2/4 proposals (ADR 0010 live gate,
-  ADR 0011 TLS, ADR 0012 Stages 2–3 plugins) are design documents only and do
-  not enable live adapters, network/TLS code or plugin loading.
+  external code. ADR 0013 (v0.6.0) adds a loopback-only, read-only local HTTP
+  dashboard/API/metrics command (`ophydra serve`) with Host-header validation,
+  restrictive CSP/security headers, no CORS and no write/execution endpoints;
+  it makes no outbound connections and has no TLS or authentication because it
+  is not reachable off-host. The remaining Phase 2/4 proposals (ADR 0010 live
+  gate, ADR 0011 TLS, ADR 0012 Stages 2–3 plugins) are design documents only
+  and do not enable live adapters, network/TLS code or plugin loading.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

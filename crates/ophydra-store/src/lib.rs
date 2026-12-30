@@ -251,6 +251,26 @@ impl RunStore {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
+    /// Counts stored runs grouped by execution status, sorted by status name.
+    pub fn count_by_status(&self) -> Result<Vec<(ExecutionStatus, u64)>, StoreError> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT status, COUNT(*) FROM runs GROUP BY status")?;
+        let rows = statement
+            .query_map([], |row| {
+                let status: String = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                Ok((status, count))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut counts = Vec::with_capacity(rows.len());
+        for (status, count) in rows {
+            counts.push((parse_status(&status)?, u64::try_from(count).unwrap_or(0)));
+        }
+        counts.sort_by_key(|(status, _)| status.as_str());
+        Ok(counts)
+    }
+
     /// Persists a run. Fails with [`StoreError::DuplicateRun`] if the id exists.
     pub fn save_run(&self, run: &StoredRun) -> Result<(), StoreError> {
         if self.exists(run.run_id)? {

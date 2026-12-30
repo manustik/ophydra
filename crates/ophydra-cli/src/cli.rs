@@ -139,6 +139,13 @@ pub enum Command {
         output: Option<PathBuf>,
     },
 
+    /// Serve the read-only local dashboard, JSON API and Prometheus metrics.
+    Serve {
+        /// Loopback address and port to listen on (non-loopback binds are rejected).
+        #[arg(long, value_name = "ADDR", default_value = "127.0.0.1:7878")]
+        bind: std::net::SocketAddr,
+    },
+
     /// Generate shell completions to stdout.
     Completions {
         /// Shell to generate completions for.

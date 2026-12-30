@@ -11,10 +11,11 @@ Hydra's modular protocol model but is an independent implementation: no Hydra
 code, comments or tests are used.
 
 > **Milestone 1 status: simulation-only.** Ophydra runs a deterministic,
-> in-process laboratory. It makes **no network connections**, performs no
-> credential guessing and attempts no real-world authentication. There are no
-> password dictionaries, credential lists, lockout-avoidance or stealth
-> features.
+> in-process laboratory. It makes **no outbound network connections**, performs
+> no credential guessing and attempts no real-world authentication. The
+> optional `ophydra serve` command opens a loopback-only, read-only local HTTP
+> listener for the dashboard, API and metrics. There are no password
+> dictionaries, credential lists, lockout-avoidance or stealth features.
 
 ## What works today
 
@@ -42,6 +43,10 @@ code, comments or tests are used.
   guide [`docs/adapters.md`](docs/adapters.md) and a complete external simulated
   adapter example (`examples/custom-adapter`, not published, not linked into the
   default CLI; ADR 0012 Stage 1 — static integration only, no dynamic plugins).
+- Local operational tooling (v0.6.0, ADR 0013): `ophydra serve` exposes a
+  loopback-only, read-only HTML dashboard, JSON API for stored runs/reports and
+  Prometheus `/metrics`; no write endpoints, no CORS, no TLS, no remote access
+  and no audit execution over HTTP.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
@@ -75,6 +80,9 @@ cargo run -p ophydra-cli -- history list
 cargo run -p ophydra-cli -- history show <RUN_ID>
 cargo run -p ophydra-cli -- replay <RUN_ID>
 cargo run -p ophydra-cli -- export <RUN_ID> --report html --output report.html
+
+# Read-only local dashboard, JSON API and Prometheus metrics (loopback only)
+cargo run -p ophydra-cli -- serve --bind 127.0.0.1:7878
 
 # Machine-readable output
 cargo run -p ophydra-cli -- --format json run examples/lab.toml
@@ -128,6 +136,7 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
 | `ophydra replay <RUN_ID>` | Re-validate and re-execute the stored configuration snapshot; links the new run via `replayed_from`. |
 | `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Export a stored run as JSON, CSV or a self-contained HTML report. |
+| `ophydra serve [--bind ADDR]` | Loopback-only read-only dashboard (`/`), JSON API (`/api/health`, `/api/runs`, `/api/runs/<RUN_ID>`, report downloads) and Prometheus `/metrics`; default `127.0.0.1:7878`. Non-loopback binds are rejected. |
 | `ophydra completions <SHELL>` | Shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Generated roff man page. |
 
@@ -212,7 +221,7 @@ ophydra/
 │   ├── adapters.md            guide for external adapter authors (Stage 1 static integration)
 │   ├── schema/                JSON Schemas (result, validation, build, event, history, stored run)
 │   ├── research/hydra-analysis.md
-│   └── decisions/0001..0012-*.md
+│   └── decisions/0001..0013-*.md
 ├── examples/
 │   ├── lab.toml               example simulation configuration
 │   └── custom-adapter/        external simulated adapter example (publish = false)
@@ -229,11 +238,12 @@ ophydra/
 
 ADR 0009 (adapter contract v2 metadata) is accepted and implemented in
 v0.4.0. ADR 0012 Stage 1 (static external adapter author kit, guide and example)
-is accepted and implemented in v0.5.0. The live adapter review gate (ADR 0010),
-TLS abstraction (ADR 0011) and ADR 0012 Stages 2–3 (manifest discovery,
-out-of-process plugins, optional WASM) remain **Proposed** and are not
-implemented or activated; the network scope model is inert and no live adapter,
-network/TLS code or plugin loading exists.
+is accepted and implemented in v0.5.0. ADR 0013 (loopback-only, read-only local
+API/dashboard/metrics) is accepted and implemented in v0.6.0. The live adapter
+review gate (ADR 0010), TLS abstraction (ADR 0011) and ADR 0012 Stages 2–3
+(manifest discovery, out-of-process plugins, optional WASM) remain **Proposed**
+and are not implemented or activated; the network scope model is inert and no
+live adapter, network/TLS code or plugin loading exists.
 
 ## Development
 
@@ -289,10 +299,12 @@ Apache-2.0 licensing rationale (ADR 0002).
 
 ## Safety boundaries
 
-Milestone 1 deliberately excludes live protocol adapters, network access,
-credential lists, persistence, plugins, APIs and dashboards. Any future live
-adapter requires a separate security and authorization review and a new ADR
-before implementation. See [`docs/threat-model.md`](docs/threat-model.md).
+The project deliberately excludes live protocol adapters, outbound network
+access, credential lists, dynamic plugins and remote services. The local API
+and dashboard added in v0.6.0 are loopback-only, read-only, unauthenticated and
+TLS-free by design; remote access, write endpoints or audit execution over HTTP
+require a separate security review, threat-model update and ADR. Any future
+live adapter requires the same. See [`docs/threat-model.md`](docs/threat-model.md).
 
 ## License
 
