@@ -10,8 +10,8 @@ fuzz_target!(|data: &[u8]| {
     let Ok(table) = toml::from_str::<toml::Table>(text) else {
         return;
     };
-    let Ok(config) = <toml::Table as TryInto<AuditConfig>>::try_into(table) else {
-        return;
-    };
-    let _ = config.compile();
+    let config: Result<AuditConfig, _> = table.try_into();
+    if let Ok(config) = config {
+        let _ = config.compile();
+    }
 });
