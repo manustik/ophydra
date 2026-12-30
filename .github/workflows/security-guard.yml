@@ -60,7 +60,7 @@ jobs:
           changed="$(gh api --paginate "repos/${REPO}/pulls/${pr_number}/files?per_page=100" --jq '.[].filename')"
           echo "Changed files:"
           printf '%s\n' "${changed}"
-          sensitive="$(printf '%s\n' "${changed}" | grep -E '^(\.github/|crates/|fuzz/|examples/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain\.toml$|rustfmt\.toml$|SECURITY\.md$|CONTRIBUTING\.md$|LICENSE$|\.gitattributes$|\.gitignore$|docs/json-output\.md$|docs/schema/|docs/threat-model\.md$|docs/decisions/)' || true)"
+          sensitive="$(printf '%s\n' "${changed}" | grep -E '^(\.github/|crates/|fuzz/|scripts/|examples/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain\.toml$|rustfmt\.toml$|SECURITY\.md$|CONTRIBUTING\.md$|LICENSE$|\.gitattributes$|\.gitignore$|docs/json-output\.md$|docs/schema/|docs/threat-model\.md$|docs/decisions/)' || true)"
           labels="$(gh api "repos/${REPO}/issues/${pr_number}/labels?per_page=100" --jq '[.[].name] | join(",")')"
 
           if [ -z "${sensitive}" ]; then

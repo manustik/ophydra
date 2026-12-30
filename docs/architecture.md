@@ -222,6 +222,29 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Coverage: `cargo llvm-cov --workspace --locked --summary-only` runs in CI as
   an informational job.
 
+## Release packaging and distribution
+
+`.github/workflows/release.yml` builds downloadable binaries from `v*` tags
+(or a manual build-only dispatch). There is one portable binary per platform
+and architecture instead of per-distribution builds:
+
+| Platform | Target | Packaging |
+|---|---|---|
+| Linux x86_64 / aarch64 | `*-unknown-linux-musl` via `cargo-zigbuild` | static musl `.tar.gz` |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | `.zip` |
+| macOS x86_64 / aarch64 | `*-apple-darwin` | `.tar.gz` |
+
+`scripts/package_release.py` creates each archive (binary, `LICENSE`,
+`README.md`, `CHANGELOG.md`) plus a `.sha256` file on Linux, macOS and Windows
+without external archive tools. Build jobs attest provenance with
+`actions/attest-build-provenance`; `smoke-linux` asserts the Linux x86_64
+binary is statically linked and runs `version`, `demo` and
+`run examples/lab.toml` inside Ubuntu 22.04/24.04, Debian 12, Fedora, Kali
+Rolling and Alpine containers. The tag-gated `publish` job aggregates
+`SHA256SUMS`, verifies them and uploads the archives and checksums to the
+GitHub Release. No crates.io or other registry publishing is configured. See
+ADR 0008 for the rationale.
+
 ## Dependencies
 
 | Dependency | Used by | Why |

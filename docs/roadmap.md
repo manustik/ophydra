@@ -31,6 +31,16 @@ external targets, persistence, API, dashboard, plugin loading.
 - JSON Schemas (`docs/schema/`) with contract tests, plus CLI shell
   completions and man page generation.
 
+## Distribution — v0.2.1 (delivered)
+
+- Tag-driven release workflow with downloadable binaries for Linux
+  x86_64/aarch64 (static musl), Windows x86_64 (MSVC) and macOS x86_64/aarch64.
+- `SHA256SUMS`, GitHub build provenance attestations and container smoke tests
+  (Ubuntu 22.04/24.04, Debian 12, Fedora, Kali Rolling, Alpine) for the Linux
+  x86_64 static binary.
+- crates.io publication, `.deb`/`.rpm` packages and Homebrew remain future
+  work requiring explicit maintainer approval.
+
 ## Phase 2 — Protocol architecture
 
 - Refine the adapter contract based on simulator experience and external
@@ -41,9 +51,9 @@ external targets, persistence, API, dashboard, plugin loading.
 - Define the security and authorization review process that any live adapter
   must pass before implementation.
 - Design a TLS abstraction only when a concrete reviewed adapter requires it.
-- Release engineering: prebuilt binaries with checksums/attestations and a
-  reviewed crates.io publishing process (no registry tokens in CI without
-  approval).
+- Publishing follow-ups: reviewed crates.io Trusted Publishing process and
+  optional native packages (`.deb`, `.rpm`) built from the same static binary
+  (no registry tokens in CI without approval).
 
 ## Phase 3 — Persistence and reporting
 

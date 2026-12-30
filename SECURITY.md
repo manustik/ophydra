@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x (milestone 1, simulation-only) | Yes |
+| 0.2.x (hardening, simulation-only) | Yes |
+| 0.1.x | Best effort; upgrade recommended |
 
 ## Reporting a vulnerability
 
@@ -118,7 +119,7 @@ Out of scope:
   file list and labels through the API with read-only permissions (plus
   `checks: write` only to publish its own `security-guard` check run on the PR
   head commit). It fails if the PR touches `.github/**`, `crates/**`,
-  `fuzz/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+  `fuzz/**`, `scripts/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
   `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
   `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
   `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` until the
@@ -126,10 +127,17 @@ Out of scope:
   label. External contributors cannot add labels. After adding the label, the
   maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to
   publish the passing check.
-- CI has no publishing rights: even a tampered CI run cannot publish a crate,
-  create a release or modify protected release tags. Releases are created
-  manually by the maintainer from a reviewed `main`; there is no crates.io token
-  in CI.
+- Pull request CI has no publishing rights: even a tampered CI run cannot
+  publish a crate, upload release assets or modify protected release tags.
+- The release workflow (`.github/workflows/release.yml`) runs from a protected
+  `v*` tag push or a manual build-only dispatch. Build jobs are read-only and
+  receive `id-token: write` and `attestations: write` only to create GitHub
+  build provenance attestations; the Linux x86_64 static musl archive is
+  smoke-tested in Ubuntu 22.04/24.04, Debian 12, Fedora, Kali Rolling and
+  Alpine containers. Only the tag-gated `publish` job has `contents: write`,
+  scoped to verifying `SHA256SUMS` and uploading archives/checksums to the
+  GitHub Release. There are no personal access tokens, crates.io tokens or
+  other registry credentials in CI.
 
 ### Limits of in-repo CI
 
