@@ -7,7 +7,9 @@ registered in the maintainer's sensitive-data registry and never committed.
 ## 1. Prepare the version
 
 1. Update `[workspace.package].version` in `Cargo.toml` (and path dependency
-   versions in `[workspace.dependencies]` to the same version).
+   versions in `[workspace.dependencies]` to the same version). If `LICENSE`
+   changed, refresh the `crates/*/LICENSE` copies; CI verifies they match the
+   root license and Cargo includes them in each published crate.
 2. Run `cargo check --workspace` so `Cargo.lock` records the new versions.
 3. Move `CHANGELOG.md` entries from `Unreleased` into a dated version section
    with comparison links.

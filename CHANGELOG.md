@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-30
+
+### Fixed
+
+- **Apache-2.0 license text is now included in every crate package**: a copy
+  of the root `LICENSE` was added to each crate directory
+  (`crates/*/LICENSE`), and CI verifies the copies match the root license. The
+  0.4.1 tarballs declared `license = "Apache-2.0"` metadata and shipped the
+  README, but Cargo did not include the workspace-root `LICENSE`; 0.4.2 fixes
+  that for all seven crates.
+- `publish-crates.yml` now retries crates.io rate-limited publishes (up to 15
+  attempts with 60 s waits) and treats `already exists/uploaded` as success, so
+  a rerun can finish a partially rate-limited publication safely.
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.4.2`.
+- `docs/releasing.md` notes the per-crate `LICENSE` copies and CI check.
+
 ## [0.4.1] - 2026-12-30
 
 Release engineering: native Linux packages, crates.io Trusted Publishing
@@ -282,7 +301,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/manustik/ophydra/releases/tag/v0.4.2
 [0.4.1]: https://github.com/manustik/ophydra/releases/tag/v0.4.1
 [0.4.0]: https://github.com/manustik/ophydra/releases/tag/v0.4.0
 [0.3.0]: https://github.com/manustik/ophydra/releases/tag/v0.3.0

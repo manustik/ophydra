@@ -100,14 +100,40 @@ jobs:
             return 1
           }
 
+          publish_crate() {
+            local crate="$1"
+            local attempt output status
+            for attempt in $(seq 1 15); do
+              echo "==> publishing ${crate} ${version} (attempt ${attempt})"
+              set +e
+              output="$(cargo publish -p "$crate" --locked 2>&1)"
+              status=$?
+              set -e
+              printf '%s\n' "${output}"
+              if [ "${status}" -eq 0 ]; then
+                return 0
+              fi
+              if printf '%s' "${output}" | grep -qE 'already exists|already uploaded'; then
+                return 0
+              fi
+              if printf '%s' "${output}" | grep -qE 'Too Many Requests|rate limit|429'; then
+                echo "==> crates.io rate limited ${crate}; waiting 60s before retrying"
+                sleep 60
+              else
+                return "${status}"
+              fi
+            done
+            echo "::error::failed to publish ${crate} ${version} after 15 attempts"
+            return 1
+          }
+
           # Order matters: each crate's release (and dev) dependencies must exist first.
           for crate in ophydra-core ophydra-conformance ophydra-lab ophydra-engine ophydra-report ophydra-store ophydra-cli; do
             if crate_exists "$crate"; then
               echo "==> ${crate} ${version} already published; skipping"
               continue
             fi
-            echo "==> publishing ${crate} ${version}"
-            cargo publish -p "$crate" --locked
+            publish_crate "$crate"
             wait_for_crate "$crate"
             sleep 5
           done
