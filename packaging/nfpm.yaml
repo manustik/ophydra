@@ -1,0 +1,42 @@
+# nFPM template used by the release workflow to build .deb and .rpm packages
+# from the static Linux musl binaries. Placeholders are substituted by the
+# workflow: __VERSION__, __ARCH__ (amd64/arm64), __ROOT__ (repository root).
+name: ophydra
+arch: __ARCH__
+platform: linux
+version: __VERSION__
+release: "1"
+section: utils
+priority: optional
+maintainer: Ophydra maintainers (https://github.com/manustik/ophydra)
+description: |
+  Ophydra: open-source, memory-safe framework for authorized network
+  authentication security auditing (simulation-only milestone).
+vendor: Ophydra contributors
+homepage: https://github.com/manustik/ophydra
+license: Apache-2.0
+contents:
+  - src: __ROOT__/pkgroot/__ARCH__/ophydra
+    dst: /usr/bin/ophydra
+    file_info:
+      mode: 0755
+      owner: root
+      group: root
+  - src: __ROOT__/LICENSE
+    dst: /usr/share/doc/ophydra/LICENSE
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: __ROOT__/README.md
+    dst: /usr/share/doc/ophydra/README.md
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+  - src: __ROOT__/CHANGELOG.md
+    dst: /usr/share/doc/ophydra/CHANGELOG.md
+    file_info:
+      mode: 0644
+      owner: root
+      group: root

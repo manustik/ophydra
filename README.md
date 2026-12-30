@@ -155,18 +155,31 @@ Tagged releases (`v*`) are built from the tagged commit by
 | Windows x86_64 | `x86_64-pc-windows-msvc` | `ophydra-<version>-x86_64-pc-windows-msvc.zip` |
 | macOS Intel | `x86_64-apple-darwin` | `ophydra-<version>-x86_64-apple-darwin.tar.gz` |
 | macOS Apple Silicon | `aarch64-apple-darwin` | `ophydra-<version>-aarch64-apple-darwin.tar.gz` |
+| Debian/Ubuntu/Kali | `amd64` / `arm64` | `ophydra_<version>_amd64.deb`, `ophydra_<version>_arm64.deb` |
+| Fedora/RHEL/openSUSE | `x86_64` / `aarch64` | `ophydra-<version>-1.x86_64.rpm`, `ophydra-<version>-1.aarch64.rpm` |
 
 - Linux and macOS archives are cross-built on Ubuntu 22.04 with
-  `cargo-zigbuild`; Windows is built natively. No macOS runner is required.
+  `cargo-zigbuild`; Windows is built natively. Linux `.deb`/`.rpm` packages are
+  generated from the same static musl binaries with `nfpm`.
 - Each archive contains the binary, `LICENSE`, `README.md` and `CHANGELOG.md`.
-- Releases include `SHA256SUMS`; verify with `sha256sum -c SHA256SUMS`.
+  Packages install `/usr/bin/ophydra` and documentation under
+  `/usr/share/doc/ophydra/`.
+- Releases include `SHA256SUMS` covering archives and packages; verify with
+  `sha256sum -c SHA256SUMS`.
 - Every archive has a GitHub build provenance attestation:
   `gh attestation verify <archive> --repo manustik/ophydra`.
 - The Linux x86_64 static musl binary is smoke-tested in CI inside Ubuntu
-  22.04/24.04, Debian 12, Fedora, Kali Rolling and Alpine containers; there is
-  one portable binary per architecture instead of per-distribution builds.
-- `.deb`/`.rpm` packages and crates.io publication are future work requiring
-  maintainer approval (see `docs/roadmap.md`).
+  22.04/24.04, Debian 12, Fedora, Kali Rolling and Alpine containers; `.deb`
+  and `.rpm` packages are smoke-tested in Ubuntu 22.04 and Fedora containers.
+  There is one portable binary per architecture instead of per-distribution
+  builds.
+- macOS archives are additionally executed on a macOS runner by the
+  `macos-smoke.yml` workflow after a release is published (runner capacity
+  permitting); x86_64 runs under Rosetta when available.
+- crates.io publication is prepared as a manual, tag-based Trusted Publishing
+  workflow (`publish-crates.yml`, no stored tokens) and requires the
+  maintainer to configure Trusted Publishers on crates.io. See
+  [`docs/releasing.md`](docs/releasing.md).
 
 ## Configuration
 
@@ -181,8 +194,11 @@ full schema and validation order.
 ```text
 ophydra/
 ├── Cargo.toml / Cargo.lock / rust-toolchain.toml / rustfmt.toml / deny.toml
-├── .github/workflows/           ci, dependency-review, security-guard, scorecard, release
+├── .github/workflows/           ci, dependency-review, security-guard, scorecard, release,
+│                                publish-crates, macos-smoke
 ├── scripts/package_release.py   release archive + SHA-256 packager
+├── packaging/nfpm.yaml          nFPM template for .deb/.rpm packages
+├── docs/releasing.md            release and crates.io Trusted Publishing guide
 ├── LICENSE                      Apache-2.0
 ├── README.md / CONTRIBUTING.md / SECURITY.md
 ├── docs/

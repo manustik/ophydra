@@ -40,10 +40,13 @@ registry credentials and should not need any to publish binaries.
 5. **Provenance** is attached to every archive with
    `actions/attest-build-provenance` and verifiable with
    `gh attestation verify <archive> --repo manustik/ophydra`.
-6. **No registry publishing.** crates.io and native `.deb`/`.rpm` packages are
-   out of scope until the maintainer explicitly approves the required
-   credentials/Trusted Publishing configuration; release archives are built
-   from reviewed `v*` tags protected against updates and deletion.
+6. **No automatic registry publishing.** Release archives and `.deb`/`.rpm`
+   packages (built from the same static Linux binaries with `nfpm`, v0.4.1) are
+   published only from reviewed `v*` tags protected against updates and
+   deletion. crates.io publication is a separate manual `workflow_dispatch`
+   workflow (`publish-crates.yml`) using Trusted Publishing (GitHub OIDC, no
+   stored tokens) and requires the maintainer to configure Trusted Publishers
+   for each crate on crates.io first; see `docs/releasing.md`.
 
 ## Consequences
 
@@ -56,5 +59,6 @@ registry credentials and should not need any to publish binaries.
   isolated in the release workflow and does not affect normal CI.
 - A failed release workflow cannot be fixed by moving the tag (tags are
   protected); a new patch tag is required.
-- Adding crates.io or distro packages later requires a new ADR and explicit
-  approval.
+- `.deb`/`.rpm` packaging and the crates.io Trusted Publishing workflow were
+  added in v0.4.1 under this decision; signing/notarization or Homebrew would
+  require a new ADR and explicit approval.

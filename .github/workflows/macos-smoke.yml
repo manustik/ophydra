@@ -1,0 +1,76 @@
+name: macOS runtime smoke
+
+# Verifies the prebuilt macOS release archives on a real macOS runner after a
+# release is published (or manually for an existing tag). Not a required PR
+# check; macOS runner capacity is managed by GitHub.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to verify (e.g. v0.4.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-smoke-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: smoke-macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+
+      - name: Download and execute macOS release binaries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "release tag: ${TAG}"
+          rm -rf dist extracted
+          mkdir -p dist extracted
+          for target in x86_64-apple-darwin aarch64-apple-darwin; do
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --pattern "ophydra-*-${target}.tar.gz" --dir dist
+            archive="$(ls dist/ophydra-*-${target}.tar.gz)"
+            tar -xzf "$archive" -C extracted
+          done
+
+          host_arch="$(uname -m)"
+          if [ "${host_arch}" = "arm64" ]; then
+            native_target="aarch64-apple-darwin"
+            other_target="x86_64-apple-darwin"
+          else
+            native_target="x86_64-apple-darwin"
+            other_target="aarch64-apple-darwin"
+          fi
+          native_bin="$(find extracted -type f -path "*${native_target}*/ophydra" | head -n1)"
+          other_bin="$(find extracted -type f -path "*${other_target}*/ophydra" | head -n1)"
+          echo "host: $(uname -a)"
+          file "${native_bin}" "${other_bin}"
+
+          "${native_bin}" version
+          "${native_bin}" demo --no-save >/dev/null
+          "${native_bin}" --format json run examples/lab.toml --no-save >/dev/null
+
+          if [ "${host_arch}" = "arm64" ] && arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "Rosetta available; executing ${other_target} binary as well"
+            "${other_bin}" version
+            "${other_bin}" demo --no-save >/dev/null
+            "${other_bin}" --format json run examples/lab.toml --no-save >/dev/null
+          else
+            echo "Not executing ${other_target} binary on ${host_arch} (no matching runtime)"
+          fi

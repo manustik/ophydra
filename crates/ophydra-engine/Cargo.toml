@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Bounded asynchronous execution engine for Ophydra"
+readme = "../../README.md"
 
 [dependencies]
 async-trait.workspace = true

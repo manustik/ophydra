@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Deterministic, in-process simulated authentication laboratory for Ophydra"
+readme = "../../README.md"
 
 [dependencies]
 async-trait.workspace = true
