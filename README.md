@@ -155,7 +155,7 @@ Tagged releases (`v*`) are built from the tagged commit by
 | Windows x86_64 | `x86_64-pc-windows-msvc` | `ophydra-<version>-x86_64-pc-windows-msvc.zip` |
 | macOS Intel | `x86_64-apple-darwin` | `ophydra-<version>-x86_64-apple-darwin.tar.gz` |
 | macOS Apple Silicon | `aarch64-apple-darwin` | `ophydra-<version>-aarch64-apple-darwin.tar.gz` |
-| Debian/Ubuntu/Kali | `amd64` / `arm64` | `ophydra_<version>_amd64.deb`, `ophydra_<version>_arm64.deb` |
+| Debian/Ubuntu/Kali | `amd64` / `arm64` | `ophydra_<version>-1_amd64.deb`, `ophydra_<version>-1_arm64.deb` |
 | Fedora/RHEL/openSUSE | `x86_64` / `aarch64` | `ophydra-<version>-1.x86_64.rpm`, `ophydra-<version>-1.aarch64.rpm` |
 
 - Linux and macOS archives are cross-built on Ubuntu 22.04 with
