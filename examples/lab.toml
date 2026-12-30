@@ -1,0 +1,72 @@
+# Ophydra example laboratory configuration (simulation only).
+#
+# Validate with:
+#   ophydra config validate examples/lab.toml
+#
+# This configuration targets only the deterministic in-process simulator. It
+# contains no real hosts, accounts or credentials.
+
+version = 1
+adapter = "simulator"
+
+[policy]
+# Only the laboratory execution mode exists in this milestone (default-deny).
+mode = "laboratory"
+# Every target must be listed explicitly; unknown targets are rejected.
+allowed_targets = [
+    "lab-accepted",
+    "lab-rejected",
+    "lab-unavailable",
+    "lab-timeout",
+    "lab-protocol-error",
+    "lab-inconsistent-response",
+    "lab-invalid-config",
+]
+
+[budget]
+max_attempts = 7
+max_concurrency = 3
+attempt_timeout_ms = 50
+run_timeout_ms = 2500
+
+[[targets]]
+id = "lab-accepted"
+label = "Synthetic service that accepts the synthetic identity"
+[targets.options]
+scenario = "accepted"
+
+[[targets]]
+id = "lab-rejected"
+label = "Synthetic service that rejects the synthetic identity"
+[targets.options]
+scenario = "rejected"
+
+[[targets]]
+id = "lab-unavailable"
+label = "Synthetic service that is unavailable"
+[targets.options]
+scenario = "unavailable"
+
+[[targets]]
+id = "lab-timeout"
+label = "Synthetic service that never answers"
+[targets.options]
+scenario = "timeout"
+
+[[targets]]
+id = "lab-protocol-error"
+label = "Synthetic service that returns a malformed response"
+[targets.options]
+scenario = "protocol_error"
+
+[[targets]]
+id = "lab-inconsistent-response"
+label = "Synthetic service that returns contradictory responses"
+[targets.options]
+scenario = "inconsistent_response"
+
+[[targets]]
+id = "lab-invalid-config"
+label = "Synthetic target whose configuration is rejected by the service"
+[targets.options]
+scenario = "invalid_config"
