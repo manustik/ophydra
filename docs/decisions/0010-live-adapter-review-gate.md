@@ -3,6 +3,7 @@
 - **Status:** Proposed — gate not open; Ophydra remains simulation-only
 - **Date:** 2026-12-30
 - **Phase:** 2 (Protocol architecture)
+- **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`, `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkScope`, attached to `ScopePolicy` via `with_network_scope`) is implemented in `ophydra-core::scope` with validation and authorization tests. No network code consumes it; the live gate remains closed.
 
 ## Context
 

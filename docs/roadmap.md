@@ -41,26 +41,34 @@ external targets, persistence, API, dashboard, plugin loading.
 - crates.io publication, `.deb`/`.rpm` packages and Homebrew remain future
   work requiring explicit maintainer approval.
 
-## Phase 2 — Protocol architecture
+## Phase 2 - Protocol architecture
 
-- Refine the adapter contract based on simulator experience and external
-  contributor feedback.
-- Define protocol capability metadata (loopback/lab-only first).
 - ~~Establish protocol conformance test suites.~~ Delivered in v0.2.0 as
   `ophydra-conformance`; maintain and version it with the contract.
-- Define the security and authorization review process that any live adapter
-  must pass before implementation.
-- Design a TLS abstraction only when a concrete reviewed adapter requires it.
+- ~~Define protocol capability metadata (loopback/lab-only first).~~
+  Delivered in v0.4.0: ADR 0009 accepted and implemented (adapter contract v2
+  metadata, engine interface-version check, conformance metadata checks).
+- ~~Adapter contract v2 (metadata, interface versioning, determinism/risk
+  metadata).~~ Delivered in v0.4.0.
+- **Inert network scope data model** delivered in v0.4.0
+  (`ophydra-core::scope`: `HostPattern`, `IpCidr`, `PortRange`,
+  `NetworkTransport`, `NetworkGrant`, default-deny `NetworkScope` attached to
+  `ScopePolicy`); no network code consumes it.
+- Define/complete the security and authorization review process that any live
+  adapter must pass before implementation — ADR 0010 proposed; **gate closed**.
+- Design a TLS abstraction only when a concrete reviewed adapter requires it —
+  ADR 0011 proposed, not implemented.
 - Publishing follow-ups: reviewed crates.io Trusted Publishing process and
   optional native packages (`.deb`, `.rpm`) built from the same static binary
   (no registry tokens in CI without approval).
 
-**Design status (v0.3.0, proposed only — not implemented or active):**
+**Status after v0.4.0:**
 
-- ADR 0009: adapter contract v2 and capability metadata.
-- ADR 0010: live adapter security/authorization review gate + scope policy v2.
-- ADR 0011: rustls-based TLS abstraction, deferred until an approved adapter
-  requires it.
+- ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
+  only; no live adapter, network or TLS code).
+- ADR 0010: Proposed; network scope data model is inert, live gate closed.
+- ADR 0011: Proposed; rustls abstraction deferred until an approved adapter.
+- ADR 0012: Proposed; no plugin loading active.
 - Live adapters remain blocked behind ADR 0010 approval and the project brief's
   safety boundaries.
 

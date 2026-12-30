@@ -33,6 +33,18 @@ pub enum EngineError {
         /// Sanitized error description.
         message: String,
     },
+    /// The adapter declares an interface version this engine cannot run.
+    #[error(
+        "adapter `{adapter}` declares unsupported interface version {found}; supported versions are 1..={supported}"
+    )]
+    UnsupportedInterfaceVersion {
+        /// Adapter whose metadata was rejected.
+        adapter: AdapterId,
+        /// Interface version declared by the adapter.
+        found: u16,
+        /// Highest interface version supported by this engine.
+        supported: u16,
+    },
     /// An internal lifecycle transition was rejected.
     #[error(transparent)]
     State(#[from] InvalidTransition),
@@ -43,9 +55,9 @@ impl EngineError {
     #[must_use]
     pub fn category(&self) -> ErrorCategory {
         match self {
-            Self::AdapterNotRegistered(_) | Self::AdapterConfig { .. } => {
-                ErrorCategory::Configuration
-            }
+            Self::AdapterNotRegistered(_)
+            | Self::AdapterConfig { .. }
+            | Self::UnsupportedInterfaceVersion { .. } => ErrorCategory::Configuration,
             Self::Policy(_) => ErrorCategory::PolicyDenied,
             Self::State(_) => ErrorCategory::Internal,
         }
@@ -56,9 +68,10 @@ impl EngineError {
     pub fn component(&self) -> Component {
         match self {
             Self::Policy(_) => Component::Policy,
-            Self::AdapterNotRegistered(_) | Self::AdapterConfig { .. } | Self::State(_) => {
-                Component::Engine
-            }
+            Self::AdapterNotRegistered(_)
+            | Self::AdapterConfig { .. }
+            | Self::UnsupportedInterfaceVersion { .. }
+            | Self::State(_) => Component::Engine,
         }
     }
 }

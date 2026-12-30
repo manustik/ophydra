@@ -25,7 +25,10 @@ use std::time::Duration;
 
 use ophydra_core::errors::ErrorCategory;
 use ophydra_core::ids::{AdapterId, AuditRunId, TargetId};
-use ophydra_core::models::{AdapterOptions, ExecutionContext, ExecutionMode};
+use ophydra_core::models::{
+    AdapterOptions, Determinism, ExecutionContext, ExecutionMode,
+    SUPPORTED_ADAPTER_INTERFACE_VERSION, TransportKind,
+};
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use tokio::time::timeout;
 
@@ -225,6 +228,66 @@ impl ConformanceSuite {
             metadata.description.trim().is_empty(),
             "adapter metadata description must not be empty",
         );
+        let interface_ok = metadata.interface_version >= 1
+            && metadata.interface_version <= SUPPORTED_ADAPTER_INTERFACE_VERSION;
+        record(
+            interface_ok,
+            &mut passed,
+            &mut failures,
+            "interface_version",
+            None,
+            format!(
+                "interface_version must be between 1 and {SUPPORTED_ADAPTER_INTERFACE_VERSION}, got {}",
+                metadata.interface_version
+            ),
+        );
+        record(
+            metadata.capabilities.config_schema_version >= 1,
+            &mut passed,
+            &mut failures,
+            "config_schema_version",
+            None,
+            "config_schema_version must be at least 1",
+        );
+        record(
+            !metadata.capabilities.authentication.is_empty(),
+            &mut passed,
+            &mut failures,
+            "authentication_mechanisms",
+            None,
+            "capabilities.authentication must declare at least one mechanism",
+        );
+        record(
+            !metadata.capabilities.check_modes.is_empty(),
+            &mut passed,
+            &mut failures,
+            "check_modes",
+            None,
+            "capabilities.check_modes must declare at least one check mode",
+        );
+        let simulated_consistent = !metadata.capabilities.simulated
+            || (!metadata.capabilities.network_access
+                && metadata.capabilities.transport == TransportKind::InProcess);
+        let network_consistent = !metadata.capabilities.network_access
+            || metadata.capabilities.transport != TransportKind::InProcess;
+        record(
+            simulated_consistent && network_consistent,
+            &mut passed,
+            &mut failures,
+            "capabilities_consistency",
+            None,
+            "simulated adapters must use transport in_process without network_access; network_access requires a non-in_process transport",
+        );
+        if self.require_deterministic {
+            record(
+                metadata.capabilities.determinism == Determinism::Deterministic,
+                &mut passed,
+                &mut failures,
+                "determinism_metadata",
+                None,
+                "capabilities.determinism must be `deterministic` when the suite requires deterministic checks",
+            );
+        }
         if self.require_simulation_only {
             let conforms = metadata.capabilities.simulated && !metadata.capabilities.network_access;
             record(

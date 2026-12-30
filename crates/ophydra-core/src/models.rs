@@ -436,17 +436,106 @@ impl AuditResult {
     }
 }
 
-/// Capabilities advertised by a protocol adapter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Highest adapter interface version supported by this engine.
+///
+/// Adapters declaring a higher version are rejected before execution (ADR 0009).
+pub const SUPPORTED_ADAPTER_INTERFACE_VERSION: u16 = 2;
+
+/// Transport used by a protocol adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportKind {
+    /// Runs entirely in-process without network transport.
+    InProcess,
+    /// Plain TCP transport.
+    Tcp,
+    /// TLS-protected TCP transport.
+    Tls,
+    /// UDP transport.
+    Udp,
+    /// Another transport family.
+    Other,
+}
+
+/// Descriptive authentication mechanism implemented or simulated by an adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMechanism {
+    /// Synthetic laboratory identity only; no real credential handling.
+    Synthetic,
+    /// Password-based authentication.
+    Password,
+    /// Public/private key authentication.
+    PublicKey,
+    /// Bearer or API token authentication.
+    Token,
+    /// Challenge-response authentication.
+    ChallengeResponse,
+    /// Client certificate authentication.
+    Certificate,
+}
+
+/// Determinism expectation advertised by an adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Determinism {
+    /// Identical input produces identical responses.
+    Deterministic,
+    /// Responses may vary with timing or remote scheduling.
+    TimingDependent,
+    /// Responses may vary for reasons unrelated to timing.
+    NonDeterministic,
+}
+
+/// High-level kind of check performed by an adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckMode {
+    /// Deterministic in-process synthetic handshake.
+    SyntheticHandshake,
+    /// Connection reachability check.
+    ConnectionReachability,
+    /// Credential validation against a service.
+    CredentialValidation,
+}
+
+/// Operational risk flags advertised by an adapter.
+///
+/// Informational in simulation milestones; future live adapters must account
+/// for these flags under the ADR 0010 review gate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RiskProfile {
+    /// Attempts may contribute to account lockout on the target service.
+    pub account_lockout_possible: bool,
+    /// The service is sensitive to request rates.
+    pub rate_limit_sensitive: bool,
+    /// The adapter can perform destructive actions.
+    pub destructive_actions: bool,
+}
+
+/// Capabilities advertised by a protocol adapter (contract v2, ADR 0009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdapterCapabilities {
-    /// The adapter is a deterministic simulation.
+    /// The adapter is a deterministic in-process simulation.
     pub simulated: bool,
     /// The adapter may perform external network access.
     pub network_access: bool,
+    /// Transport family used by the adapter.
+    pub transport: TransportKind,
+    /// Descriptive authentication mechanisms; must not be empty.
+    pub authentication: Vec<AuthMechanism>,
+    /// Version of the strict per-target option schema accepted by `validate_config`.
+    pub config_schema_version: u16,
+    /// Determinism expectation of `check` responses.
+    pub determinism: Determinism,
+    /// Informational operational risk flags.
+    pub risk: RiskProfile,
+    /// Kinds of checks a single invocation may perform; must not be empty.
+    pub check_modes: Vec<CheckMode>,
 }
 
 /// Self-description of a protocol adapter.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AdapterMetadata {
     /// Stable adapter identifier.
     pub id: AdapterId,
@@ -454,9 +543,12 @@ pub struct AdapterMetadata {
     pub name: String,
     /// Adapter version.
     pub version: String,
+    /// Adapter interface version implemented by this adapter (see
+    /// [`SUPPORTED_ADAPTER_INTERFACE_VERSION`]).
+    pub interface_version: u16,
     /// Short description of what the adapter does.
     pub description: String,
-    /// Capability flags.
+    /// Capability metadata.
     pub capabilities: AdapterCapabilities,
 }
 

@@ -9,8 +9,9 @@ use ophydra_core::errors::{AdapterError, ErrorCategory};
 use ophydra_core::events::{CollectingSink, Component, EventKind};
 use ophydra_core::ids::{AdapterId, TargetId};
 use ophydra_core::models::{
-    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuditPlan, CheckOutcome, ExecutionBudget,
-    ExecutionContext, ExecutionMode, TargetDescriptor, TargetLabel,
+    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuditPlan, AuthMechanism, CheckMode,
+    CheckOutcome, Determinism, ExecutionBudget, ExecutionContext, ExecutionMode, RiskProfile,
+    SUPPORTED_ADAPTER_INTERFACE_VERSION, TargetDescriptor, TargetLabel, TransportKind,
 };
 use ophydra_core::policy::{PolicyViolation, ScopePolicy};
 use ophydra_core::state::ExecutionStatus;
@@ -24,10 +25,17 @@ fn metadata(id: &str) -> AdapterMetadata {
         id: AdapterId::new(id).expect("valid test adapter id"),
         name: format!("Test adapter {id}"),
         version: "0.1.0-test".to_owned(),
+        interface_version: SUPPORTED_ADAPTER_INTERFACE_VERSION,
         description: "Adapter used by engine tests".to_owned(),
         capabilities: AdapterCapabilities {
             simulated: true,
             network_access: false,
+            transport: TransportKind::InProcess,
+            authentication: vec![AuthMechanism::Synthetic],
+            config_schema_version: 1,
+            determinism: Determinism::Deterministic,
+            risk: RiskProfile::default(),
+            check_modes: vec![CheckMode::SyntheticHandshake],
         },
     }
 }
@@ -322,6 +330,41 @@ async fn unregistered_adapter_fails_validation() {
     assert_eq!(last.state, ExecutionStatus::Failed);
     assert_eq!(last.error_category, Some(ErrorCategory::Configuration));
     assert_eq!(last.component, Component::Engine);
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::AttemptStarted)
+    );
+}
+
+#[tokio::test]
+async fn unsupported_adapter_interface_version_fails_validation() {
+    let mut future_metadata = metadata("future");
+    future_metadata.interface_version = SUPPORTED_ADAPTER_INTERFACE_VERSION + 1;
+    let engine = engine_with(Arc::new(PanicAdapter {
+        metadata: future_metadata,
+    }));
+    let plan = plan("future", vec![target("lab-1", json!({}))]);
+    let policy = policy_for(&plan, 1, 1, 100, 1_000);
+    let sink = CollectingSink::new();
+
+    let error = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect_err("unsupported interface version is rejected");
+    assert!(matches!(
+        error,
+        EngineError::UnsupportedInterfaceVersion {
+            found,
+            supported,
+            ..
+        } if found == SUPPORTED_ADAPTER_INTERFACE_VERSION + 1
+            && supported == SUPPORTED_ADAPTER_INTERFACE_VERSION
+    ));
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::ValidationFailed);
+    assert_eq!(last.error_category, Some(ErrorCategory::Configuration));
     assert!(
         !events
             .iter()

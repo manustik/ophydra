@@ -149,7 +149,9 @@ accepting credential material, exposing an API/dashboard, supporting dynamic
 plugins, or changing `ExecutionMode`. The proposed gates in ADR 0010 (live
 adapters and scope policy v2), ADR 0011 (TLS abstraction) and ADR 0012
 (plugin/extensibility model) are not active; accepting any of them requires an
-explicit maintainer decision and an updated threat model.
+explicit maintainer decision and an updated threat model. ADR 0009 is
+implemented as metadata and interface-versioning checks only, and the network
+scope data model is inert and default-deny; neither adds network capability.
 
 Persistence was added in v0.3.0 with the controls above (synthetic data only,
 versioned schema, re-validated replay, escaped reports); it does not by itself

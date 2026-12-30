@@ -34,6 +34,10 @@ code, comments or tests are used.
   configuration snapshots and migration-safe schema handling.
 - HTML/CSV/JSON report rendering (`ophydra-report`) with HTML escaping, a
   restrictive CSP and CSV formula-injection mitigation.
+- Adapter contract v2 metadata (interface version, transport, authentication,
+  determinism, risk, check modes, config schema version) enforced by the engine
+  and `ophydra-conformance` (ADR 0009), plus the inert default-deny network
+  scope data model for future policy v2 (no network code).
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
@@ -199,9 +203,11 @@ ophydra/
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
-Phase 2 (adapter contract v2, live adapter review gate, TLS abstraction) and
-Phase 4 (plugin security model) are documented as **Proposed** ADRs
-(`docs/decisions/0009`–`0012`); they are not implemented or activated.
+ADR 0009 (adapter contract v2 metadata) is accepted and implemented in
+v0.4.0. The live adapter review gate (ADR 0010), TLS abstraction (ADR 0011) and
+plugin security model (ADR 0012) remain **Proposed** and are not implemented or
+activated; the network scope model is inert and no live adapter, network/TLS
+code or plugin loading exists.
 
 ## Development
 
