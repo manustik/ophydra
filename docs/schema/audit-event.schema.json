@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ophydra:schema:audit-event:1",
+  "title": "Ophydra AuditEvent",
+  "description": "Structured audit event logged to stderr at debug level or above (schema version 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "timestamp",
+    "run_id",
+    "component",
+    "kind",
+    "state",
+    "target",
+    "outcome",
+    "error_category",
+    "metadata"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "component": {
+      "type": "string",
+      "enum": ["engine", "policy", "adapter", "cli"]
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "validation_started",
+        "validation_passed",
+        "validation_failed",
+        "attempt_started",
+        "attempt_finished",
+        "run_completed",
+        "run_cancelled",
+        "run_timed_out"
+      ]
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "created",
+        "validating",
+        "running",
+        "completed",
+        "cancelled",
+        "timed_out",
+        "failed"
+      ]
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/identifier"
+        }
+      ]
+    },
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "enum": ["passed", "failed", "inconclusive", "skipped", "not_applicable"]
+        }
+      ]
+    },
+    "error_category": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "configuration",
+            "policy_denied",
+            "budget_exhausted",
+            "timeout",
+            "unavailable",
+            "protocol",
+            "cancelled",
+            "internal"
+          ]
+        }
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    }
+  }
+}

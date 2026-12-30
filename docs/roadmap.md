@@ -19,15 +19,31 @@ architectural decisions are reassessed after each phase.
 Explicitly **not** in Phase 1: live protocols, dictionaries/credential lists,
 external targets, persistence, API, dashboard, plugin loading.
 
+## Hardening — v0.2.0 (delivered)
+
+- `ophydra run <FILE>`: execute validated laboratory configurations through
+  the engine.
+- `ophydra-conformance`: reusable adapter conformance suite (also run against
+  the built-in simulator in CI).
+- Fuzzing (`fuzz/`: `parse_config`, `sanitize_text`, `identifiers`),
+  Criterion benchmarks for core hot paths, MSRV CI job (Rust 1.85.0),
+  informational coverage job and `missing_docs` lint.
+- JSON Schemas (`docs/schema/`) with contract tests, plus CLI shell
+  completions and man page generation.
+
 ## Phase 2 — Protocol architecture
 
 - Refine the adapter contract based on simulator experience and external
   contributor feedback.
 - Define protocol capability metadata (loopback/lab-only first).
-- Establish protocol conformance test suites.
+- ~~Establish protocol conformance test suites.~~ Delivered in v0.2.0 as
+  `ophydra-conformance`; maintain and version it with the contract.
 - Define the security and authorization review process that any live adapter
   must pass before implementation.
 - Design a TLS abstraction only when a concrete reviewed adapter requires it.
+- Release engineering: prebuilt binaries with checksums/attestations and a
+  reviewed crates.io publishing process (no registry tokens in CI without
+  approval).
 
 ## Phase 3 — Persistence and reporting
 

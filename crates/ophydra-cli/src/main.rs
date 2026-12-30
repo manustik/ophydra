@@ -4,8 +4,11 @@
 mod bootstrap;
 mod cli;
 mod commands;
+mod config_io;
 mod exit;
 mod logging;
+mod output;
+mod runner;
 
 use std::process::ExitCode;
 
@@ -23,7 +26,10 @@ async fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Validate { file },
         } => commands::config_validate::run(&file, cli.format),
+        Command::Run { file } => commands::run::run(&file, cli.format).await,
         Command::Demo => commands::demo::run(cli.format).await,
+        Command::Completions { shell } => Ok(commands::generate::completions(shell)),
+        Command::Man => commands::generate::man(),
     };
 
     match outcome {

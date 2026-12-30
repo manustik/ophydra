@@ -61,10 +61,15 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
+cargo bench -p ophydra-core --locked
 ```
 
-CI runs the first five on Ubuntu and Windows; `cargo-deny` runs in its own
-job; dependency review runs on pull requests.
+CI runs the first five on Ubuntu and Windows (canonical Rust `1.100.1`), plus
+separate jobs for the declared MSRV (`cargo +1.85.0 test --workspace --locked`),
+`cargo-deny`, dependency review, fuzzing (`fuzz/`: build and smoke-run with
+cargo-fuzz on nightly), Criterion benchmarks and informational coverage
+(`cargo llvm-cov --workspace --locked --summary-only`). The pipeline runs 64-bit
+Linux and Windows builds.
 
 ## Tests
 
@@ -74,9 +79,19 @@ job; dependency review runs on pull requests.
 - Engine tests should use the simulator or small in-test adapters and paused
   Tokio time (`#[tokio::test(start_paused = true)]`) so they stay deterministic
   and fast.
-- CLI behaviour is covered end to end in `crates/ophydra-cli/tests/cli.rs`.
-- Malformed input must never cause an uncontrolled panic.
-- Add a regression test for every bug fix.
+- CLI behaviour is covered end to end in `crates/ophydra-cli/tests/cli.rs`;
+  JSON output against the published schemas in `crates/ophydra-cli/tests/schema.rs`.
+- Every adapter must pass the shared conformance suite from
+  `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
+  ADR 0007); add valid, pending and invalid option samples for your adapter.
+- Malformed input must never cause an uncontrolled panic. Add or update fuzz
+  targets in `fuzz/` for new parsers or sanitizers, and a deterministic
+  regression test for every fuzzer finding and bug fix.
+- Add benchmarks under `crates/ophydra-core/benches/` for new hot paths that
+  justify measurement.
+- Update `docs/schema/*.schema.json` and `docs/json-output.md` when JSON output
+  changes; `missing_docs` is a workspace warning and docs are built with
+  `-D warnings`.
 
 ## Security and redaction rules
 
@@ -109,20 +124,23 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
 3. Sign off commits (`git commit -s`) and fill in the pull request template.
 4. Open a pull request. Required checks must be green before merge:
    - `quality (ubuntu-latest)` and `quality (windows-latest)`;
+   - `msrv`;
    - `cargo-deny`;
    - `dependency-review`;
+   - `fuzz`, `bench` and `coverage`;
    - `security-guard`.
 5. `main` is protected: pull request required, strict up-to-date checks,
    resolved review conversations, linear history (squash or rebase only), no
    force pushes and no branch deletion. Head branches are deleted on merge.
 6. **Sensitive paths:** pull requests touching `.github/**`, `crates/**`,
-   `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`,
-   `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`,
-   `.gitattributes`, `.gitignore`, `docs/json-output.md`, `docs/threat-model.md`
-   or `docs/decisions/**` make `security-guard` fail until the maintainer has
-   reviewed the changes, added the `security-approved` label and re-run the
-   Security guard workflow. External contributors cannot add labels; this is
-   expected, not a failure of your PR.
+   `fuzz/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+   `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
+   `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
+   `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` make
+   `security-guard` fail until the maintainer has reviewed the changes, added
+   the `security-approved` label and re-run the Security guard workflow.
+   External contributors cannot add labels; this is expected, not a failure of
+   your PR.
 7. Dependabot pull requests and external contributions follow the same review,
    checks and guard rules.
 8. Only the maintainer merges to `main` and creates releases/tags from a

@@ -1,0 +1,22 @@
+[package]
+name = "ophydra-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Reusable ProtocolAdapter conformance suite for Ophydra"
+
+[dependencies]
+ophydra-core.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+async-trait.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
+
+[lints]
+workspace = true

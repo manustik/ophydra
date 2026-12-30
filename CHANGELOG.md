@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Hardening release: execution of validated configurations, adapter conformance
+suite, fuzzing, benchmarks, machine-readable schemas and stronger CI.
+
+### Added
+
+- `ophydra run <FILE>`: validates and executes a TOML laboratory configuration
+  through the engine. Exit codes: `0` run completed (even with failed or
+  inconclusive findings), `1` invalid configuration, `2` operational or engine
+  error. Shares validation, Ctrl+C handling and result rendering with
+  `config validate` and `demo`.
+- `ophydra-conformance` crate: reusable `ProtocolAdapter` conformance suite
+  checking metadata, simulation-only capabilities, strict configuration
+  rejection with `configuration` category, bounded execution, panic isolation,
+  deterministic responses, redaction of forbidden substrings and optional
+  pending behaviour for simulated hung services. The built-in simulator passes
+  the suite in CI.
+- `fuzz/` cargo-fuzz targets (`parse_config`, `sanitize_text`, `identifiers`)
+  with a CI job that builds and smoke-runs them on nightly.
+- Criterion benchmarks in `crates/ophydra-core/benches/core_benches.rs` for
+  redaction, policy authorization, finding classification and the state
+  machine, run in CI.
+- JSON Schema files under `docs/schema/` for `AuditResult`,
+  `ValidationReport`, `BuildInfo` and `AuditEvent`, plus CLI contract tests
+  that compare live output against them.
+- CLI subcommands `completions <SHELL>` (bash, zsh, fish, PowerShell, elvish)
+  and `man`.
+- CI jobs `msrv` (Rust 1.85.0), `fuzz`, `bench` and informational `coverage`
+  (`cargo-llvm-cov`), alongside the existing quality, cargo-deny, dependency
+  review and security guard jobs.
+- Workspace `missing_docs = "warn"` lint; the documentation gate keeps
+  `RUSTDOCFLAGS="-D warnings"`.
+
+### Changed
+
+- Dependencies updated by Dependabot: `jiff` 1.1.1 and `toml` 1.2.3; added
+  `clap_complete`, `clap_mangen` and dev-dependency `criterion`.
+- `security-guard` now also treats `fuzz/**` and `docs/schema/**` as sensitive
+  paths.
+- Documentation updated for `run`, conformance, fuzzing, benchmarks, schemas
+  and the expanded CI (ADR 0007 added).
+
 ## [0.1.0] - 2026-12-30
 
 Milestone 1: Core + Simulation Lab (simulation-only, no network access).
@@ -56,5 +99,6 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/manustik/ophydra/releases/tag/v0.2.0
 [0.1.0]: https://github.com/manustik/ophydra/releases/tag/v0.1.0

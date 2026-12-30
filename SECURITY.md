@@ -67,8 +67,8 @@ Out of scope:
 
 - `main` is protected by the active repository ruleset `protect-main`:
   - changes go through a pull request and require the checks
-    `quality (ubuntu-latest)`, `quality (windows-latest)`, `cargo-deny`,
-    `dependency-review` and `security-guard`;
+    `quality (ubuntu-latest)`, `quality (windows-latest)`, `msrv`, `cargo-deny`,
+    `dependency-review`, `fuzz`, `bench`, `coverage` and `security-guard`;
   - required checks are strict (the branch must be up to date), review
     conversations must be resolved, and stale reviews are dismissed on new
     pushes;
@@ -102,10 +102,14 @@ Out of scope:
   `pull_request_target`, repository secrets or publishing tokens.
 - Pull request workflows run from forks without repository secrets. CI runs
   formatting, Clippy with `-D warnings`, tests, build and rustdoc with `-D
-  warnings` on Ubuntu and Windows, plus `cargo-deny` (advisories, licenses, bans
-  and sources). Dependency review fails PRs that introduce high-severity
-  vulnerable dependencies. OpenSSF Scorecard runs on pushes to `main`, branch
-  protection changes, a weekly schedule and manual dispatch.
+  warnings` on Ubuntu and Windows; tests on the declared MSRV (Rust 1.85.0);
+  `cargo-deny` (advisories, licenses, bans and sources); cargo-fuzz target
+  builds and bounded smoke runs on nightly; Criterion benchmarks for core hot
+  paths; and an informational `cargo-llvm-cov` coverage summary. The adapter
+  conformance suite (`ophydra-conformance`) runs against the built-in simulator
+  as part of the test suite. Dependency review fails PRs that introduce
+  high-severity vulnerable dependencies. OpenSSF Scorecard runs on pushes to
+  `main`, branch protection changes, a weekly schedule and manual dispatch.
 - A **base-branch security guard** (`.github/workflows/security-guard.yml`,
   required status check `security-guard`) runs with `workflow_run` from the
   protected default branch after `CI` finishes on a pull request, so a PR cannot
@@ -114,13 +118,14 @@ Out of scope:
   file list and labels through the API with read-only permissions (plus
   `checks: write` only to publish its own `security-guard` check run on the PR
   head commit). It fails if the PR touches `.github/**`, `crates/**`,
-  `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`,
-  `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`,
-  `.gitattributes`, `.gitignore`, `docs/json-output.md`, `docs/threat-model.md`
-  or `docs/decisions/**` until the maintainer has reviewed those changes and
-  added the `security-approved` label. External contributors cannot add labels.
-  After adding the label, the maintainer re-runs the Security guard workflow
-  (`gh run rerun <run-id>`) to publish the passing check.
+  `fuzz/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+  `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
+  `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
+  `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` until the
+  maintainer has reviewed those changes and added the `security-approved`
+  label. External contributors cannot add labels. After adding the label, the
+  maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to
+  publish the passing check.
 - CI has no publishing rights: even a tampered CI run cannot publish a crate,
   create a release or modify protected release tags. Releases are created
   manually by the maintainer from a reviewed `main`; there is no crates.io token

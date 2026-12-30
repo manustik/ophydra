@@ -27,8 +27,13 @@ code, comments or tests are used.
 - Deterministic in-process simulator covering seven scenarios: accepted,
   rejected, unavailable, timeout, protocol error, inconsistent response and
   invalid configuration.
-- `ophydra` CLI with human and stable JSON output.
-- Unit, integration, property-based and CLI end-to-end tests, plus CI.
+- `ophydra` CLI with `config validate`, `run <FILE>`, `demo`, shell
+  completions, man page, and human or stable JSON output.
+- Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
+  passed by the built-in simulator in CI.
+- Unit, integration, property-based and CLI end-to-end tests, JSON schema
+  contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
+  CI jobs.
 
 ## Quick start
 
@@ -46,12 +51,20 @@ cargo run -p ophydra-cli -- version
 # Validate the example laboratory configuration (no execution, no network)
 cargo run -p ophydra-cli -- config validate examples/lab.toml
 
+# Execute a validated laboratory configuration
+cargo run -p ophydra-cli -- run examples/lab.toml
+
 # Run the deterministic simulation demo
 cargo run -p ophydra-cli -- demo
 
 # Machine-readable output
+cargo run -p ophydra-cli -- --format json run examples/lab.toml
 cargo run -p ophydra-cli -- --format json demo
 cargo run -p ophydra-cli -- --format json config validate examples/lab.toml
+
+# Shell completions and man page
+cargo run -p ophydra-cli -- completions bash
+cargo run -p ophydra-cli -- man
 ```
 
 After `cargo install --path crates/ophydra-cli` the binary is simply `ophydra`.
@@ -82,8 +95,11 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 |---|---|
 | `ophydra --help` | Usage, options and exit codes. |
 | `ophydra version` | Version, commit, target triple and build profile. |
-| `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. |
+| `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. No execution. |
+| `ophydra run <FILE>` | Validates and executes a laboratory configuration through the engine. |
 | `ophydra demo` | Built-in deterministic simulation across every scenario. |
+| `ophydra completions <SHELL>` | Shell completions for bash, zsh, fish, PowerShell or elvish. |
+| `ophydra man` | Generated roff man page. |
 
 Global options:
 
@@ -92,10 +108,12 @@ Global options:
   (default `warn`). At `debug` and above, structured audit events are logged
   as JSON lines.
 
-Exit codes: `0` success or valid configuration, `1` invalid configuration,
-`2` operational or runtime failure.
+Exit codes: `0` success, valid configuration or completed run (even with
+failed/inconclusive findings), `1` invalid configuration, `2` operational or
+runtime failure.
 
-The JSON contract is documented in [`docs/json-output.md`](docs/json-output.md).
+The JSON contract is documented in [`docs/json-output.md`](docs/json-output.md)
+with machine-readable schemas in [`docs/schema/`](docs/schema/audit-result.schema.json).
 
 ## Configuration
 
@@ -116,14 +134,17 @@ ophydra/
 ├── docs/
 │   ├── vision.md / architecture.md / threat-model.md / roadmap.md
 │   ├── json-output.md
+│   ├── schema/                AuditResult, ValidationReport, BuildInfo, AuditEvent JSON Schemas
 │   ├── research/hydra-analysis.md
-│   └── decisions/0001..0006-*.md
+│   └── decisions/0001..0007-*.md
 ├── examples/lab.toml
+├── fuzz/                      cargo-fuzz targets (parse_config, sanitize_text, identifiers)
 └── crates/
-    ├── ophydra-core/            domain, policy, config, redaction, events, adapter trait
-    ├── ophydra-lab/             deterministic simulator, scenarios, synthetic fixtures
-    ├── ophydra-engine/          registry, lifecycle, bounded scheduler, cancellation
-    └── ophydra-cli/             `ophydra` binary, commands, output, tests
+    ├── ophydra-core/          domain, policy, config, redaction, events, adapter trait, benches
+    ├── ophydra-lab/           deterministic simulator, scenarios, synthetic fixtures
+    ├── ophydra-engine/        registry, lifecycle, bounded scheduler, cancellation
+    ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
+    └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
 ## Development
@@ -135,7 +156,15 @@ cargo test --workspace --locked
 cargo build --workspace --locked
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 cargo deny check
+cargo bench -p ophydra-core --locked
+
+# Optional fuzzing (nightly toolchain and cargo-fuzz):
+cargo +nightly fuzz run parse_config -- -runs=1000
 ```
+
+The canonical CI toolchain is Rust `1.100.1`; the `msrv` job also tests the
+declared `rust-version = "1.85"` on Rust 1.85.0. See [`fuzz/README.md`](fuzz/README.md)
+for the fuzz targets and invariants.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 and [`SECURITY.md`](SECURITY.md); notable changes are tracked in
@@ -149,15 +178,15 @@ Apache-2.0 licensing rationale (ADR 0002).
   required, checks must be green and the branch up to date, review conversations
   must be resolved, history is linear (squash or rebase only), and force pushes
   and branch deletion are blocked. Required checks: `quality (ubuntu-latest)`,
-  `quality (windows-latest)`, `cargo-deny`, `dependency-review` and
-  `security-guard`.
+  `quality (windows-latest)`, `msrv`, `cargo-deny`, `dependency-review`,
+  `fuzz`, `bench`, `coverage` and `security-guard`.
 - Release tags matching `v*` are protected against deletion and updates.
 - Commits are signed off under the DCO (`git commit -s`); issues use forms and
   blank issues are disabled; pull requests follow the repository template.
 - `security-guard` runs from the protected default branch after CI on a pull
-  request. It fails for changes to source, tests, examples, CI, dependencies,
-  security, contract or release files until the maintainer reviews them and adds
-  the `security-approved` label.
+  request. It fails for changes to source, tests, fuzz targets, examples, CI,
+  dependencies, security, schemas, contracts or release files until the
+  maintainer reviews them and adds the `security-approved` label.
 - Secret scanning with push protection, Dependabot alerts and security updates,
   private vulnerability reporting, read-only default workflow permissions and
   SHA pinning enforcement for GitHub Actions are enabled. See

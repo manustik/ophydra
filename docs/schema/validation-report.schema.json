@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ophydra:schema:validation-report:1",
+  "title": "Ophydra ValidationReport",
+  "description": "Result of `ophydra config validate` and invalid `ophydra run` invocations (schema version 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["valid", "path", "issues"],
+  "properties": {
+    "valid": {
+      "type": "boolean"
+    },
+    "path": {
+      "type": "string"
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    }
+  },
+  "$defs": {
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "field", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "toml_syntax",
+            "schema",
+            "unsupported_version",
+            "empty_targets",
+            "duplicate_target",
+            "invalid_label",
+            "invalid_budget",
+            "target_not_allowed",
+            "attempt_budget_exceeded",
+            "unknown_adapter",
+            "adapter_options"
+          ]
+        },
+        "field": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

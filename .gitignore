@@ -3,3 +3,7 @@
 **/*.rs.bk
 *.pdb
 .DS_Store
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/corpus/

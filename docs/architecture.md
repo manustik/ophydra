@@ -98,6 +98,31 @@ Orchestration over Tokio.
   findings. Findings are finalized in target order.
 - `RunControl`: clonable cancellation handle.
 
+### `ophydra-conformance`
+
+Reusable conformance suite for `ProtocolAdapter` implementations (ADR 0007).
+It depends only on `ophydra-core`, Tokio time/rt and `serde_json`, and is run
+by adapter crates inside their own tests. `ConformanceSuite` is configured
+with valid, pending and invalid option samples plus forbidden substrings and
+checks:
+
+- non-empty metadata name, version and description;
+- simulation-only capabilities (`simulated = true`, `network_access = false`)
+  when `require_simulation_only` is enabled (default);
+- valid options pass `validate_config`, complete `check` within the check
+  timeout without panicking, do not leak forbidden substrings, and return the
+  same response on repeated checks when `require_deterministic` is enabled
+  (default);
+- pending options pass `validate_config` and keep `check` pending for a probe
+  window (used by the simulator's `timeout` scenario);
+- invalid options are rejected with `ErrorCategory::Configuration`, a
+  non-empty message and no forbidden substring in the error text.
+
+Each check runs in an isolated Tokio task so adapter panics become structured
+failures. `ConformanceReport` lists passed expectations and failures; the
+built-in simulator passes the suite in CI
+(`crates/ophydra-lab/tests/conformance.rs`).
+
 ### `ophydra-cli`
 
 Binary `ophydra`, built with Clap.
@@ -107,7 +132,15 @@ Binary `ophydra`, built with Clap.
 | `ophydra --help` | Usage, options, exit codes. |
 | `ophydra version` | Human or JSON build information (version, commit, target, profile). |
 | `ophydra config validate <FILE>` | Strict TOML parse → schema → semantic compile → policy authorization → simulator option validation. No execution. Exit `0` valid, `1` invalid, `2` operational error. |
+| `ophydra run <FILE>` | Same validation as `config validate`, then executes the compiled plan through the engine and prints the `AuditResult`. Exit `0` when the run completes (even with failed/inconclusive findings), `1` invalid configuration, `2` operational or engine error. |
 | `ophydra demo` | Built-in plan with one target per scenario, budget 7 attempts / concurrency 3 / 50 ms attempt timeout / 2500 ms run timeout. Prints human table or `AuditResult` JSON. |
+| `ophydra completions <SHELL>` | Prints shell completions for bash, zsh, fish, PowerShell or elvish. |
+| `ophydra man` | Prints the generated roff man page. |
+
+`demo` and `run` share the CLI runner: it installs Ctrl+C handling that
+cancels the engine's `RunControl`, logs structured audit events at `debug`
+level, and renders the result (human table or JSON). JSON Schemas for the
+outputs live in `docs/schema/` and are checked by contract tests.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit
@@ -142,7 +175,9 @@ scenario = "accepted"
 Compilation order: TOML syntax → typed schema → semantic checks (version,
 non-empty unique targets, labels, budget invariants) → policy authorization
 (default-deny allowlist and attempt budget) → adapter registration and
-per-target options.
+per-target options. The same loader backs `config validate` and `run`;
+`ophydra run examples/lab.toml` executes exactly the validated plan and
+policy through the engine.
 
 ## Error vs outcome model
 
@@ -170,21 +205,38 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Engine integration tests with synthetic adapters and paused Tokio time:
   `crates/ophydra-engine/tests/engine.rs`.
 - Simulator tests: `crates/ophydra-lab/tests/simulator.rs`.
+- Adapter conformance suite: `ophydra-conformance` with its own contract
+  tests using synthetic good/bad adapters, plus the simulator conformance
+  test in `crates/ophydra-lab/tests/conformance.rs`.
 - CLI end-to-end tests driving the built binary and fixtures:
-  `crates/ophydra-cli/tests/cli.rs`.
+  `crates/ophydra-cli/tests/cli.rs` (including `run`, completions and man).
+- JSON schema contract tests: `crates/ophydra-cli/tests/schema.rs` compare
+  live CLI output with `docs/schema/*.schema.json`.
+- Fuzzing: `fuzz/` contains cargo-fuzz targets (`parse_config`,
+  `sanitize_text`, `identifiers`); CI builds and smoke-runs them on nightly.
+- Benchmarks: `crates/ophydra-core/benches/core_benches.rs` (Criterion) covers
+  redaction, policy authorization, finding classification and state
+  transitions; CI runs them.
+- MSRV: `rust-version = "1.85"` is tested in the `msrv` CI job with Rust
+  1.85.0; the canonical toolchain for formatting, Clippy and docs is 1.100.1.
+- Coverage: `cargo llvm-cov --workspace --locked --summary-only` runs in CI as
+  an informational job.
 
 ## Dependencies
 
 | Dependency | Used by | Why |
 |---|---|---|
-| `serde`, `serde_json` | core, lab, engine tests, cli | Typed serialization, JSON results/events, strict adapter options. |
+| `serde`, `serde_json` | core, lab, engine tests, conformance, cli | Typed serialization, JSON results/events, strict adapter options. |
 | `thiserror` | core, lab, engine | Typed library errors. |
-| `async-trait` | core, lab, engine tests | Object-safe async adapter trait. |
+| `async-trait` | core, lab, conformance tests, engine tests | Object-safe async adapter trait. |
 | `uuid` | core | Random `AuditRunId`. |
 | `jiff` | core | UTC timestamps with serde support. |
-| `tokio`, `tokio-util` | engine, lab, cli | Async runtime, `JoinSet`, timers, `CancellationToken`. |
+| `tokio`, `tokio-util` | engine, lab, conformance, cli | Async runtime, `JoinSet`, timers, `CancellationToken`. |
 | `clap` | cli | Command-line parsing. |
+| `clap_complete`, `clap_mangen` | cli | Shell completions and man page generation. |
 | `toml` | cli (and core tests) | TOML configuration parsing. |
 | `anyhow` | cli | Application-boundary error reporting. |
 | `tracing`, `tracing-subscriber` | cli | Structured diagnostics on stderr. |
 | `proptest` (dev) | core | Property-based invariant tests. |
+| `criterion` (dev) | core | Micro-benchmarks. |
+| `libfuzzer-sys` | `fuzz/` (standalone, nightly) | Fuzz harness; not part of the workspace build. |
