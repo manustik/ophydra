@@ -16,9 +16,12 @@ registry credentials and should not need any to publish binaries.
 
 1. **One portable binary per platform and architecture**, not one build per
    Linux distribution:
-   - Linux x86_64 and aarch64: static musl binaries built with `cargo-zigbuild`.
-   - Windows x86_64: MSVC.
-   - macOS x86_64 and aarch64: Apple targets.
+   - Linux x86_64 and aarch64: static musl binaries built with `cargo-zigbuild`
+     on Ubuntu 22.04.
+   - macOS x86_64 and aarch64: Apple targets cross-compiled from Ubuntu 22.04
+     with `cargo-zigbuild` (zig provides the libSystem stubs), avoiding macOS
+     runner capacity constraints.
+   - Windows x86_64: MSVC on `windows-latest`.
 2. **Tag-gated release workflow** (`.github/workflows/release.yml`):
    - `v*` tag pushes build, package, attest and publish;
    - `workflow_dispatch` performs a build/smoke run without publishing;

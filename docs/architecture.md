@@ -230,9 +230,9 @@ and architecture instead of per-distribution builds:
 
 | Platform | Target | Packaging |
 |---|---|---|
-| Linux x86_64 / aarch64 | `*-unknown-linux-musl` via `cargo-zigbuild` | static musl `.tar.gz` |
-| Windows x86_64 | `x86_64-pc-windows-msvc` | `.zip` |
-| macOS x86_64 / aarch64 | `*-apple-darwin` | `.tar.gz` |
+| Linux x86_64 / aarch64 | `*-unknown-linux-musl` via `cargo-zigbuild` on Ubuntu 22.04 | static musl `.tar.gz` |
+| macOS x86_64 / aarch64 | `*-apple-darwin` via `cargo-zigbuild` on Ubuntu 22.04 (zig libSystem stubs) | `.tar.gz` |
+| Windows x86_64 | `x86_64-pc-windows-msvc` on `windows-latest` | `.zip` |
 
 `scripts/package_release.py` creates each archive (binary, `LICENSE`,
 `README.md`, `CHANGELOG.md`) plus a `.sha256` file on Linux, macOS and Windows

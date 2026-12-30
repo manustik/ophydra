@@ -128,6 +128,8 @@ Tagged releases (`v*`) are built from the tagged commit by
 | macOS Intel | `x86_64-apple-darwin` | `ophydra-<version>-x86_64-apple-darwin.tar.gz` |
 | macOS Apple Silicon | `aarch64-apple-darwin` | `ophydra-<version>-aarch64-apple-darwin.tar.gz` |
 
+- Linux and macOS archives are cross-built on Ubuntu 22.04 with
+  `cargo-zigbuild`; Windows is built natively. No macOS runner is required.
 - Each archive contains the binary, `LICENSE`, `README.md` and `CHANGELOG.md`.
 - Releases include `SHA256SUMS`; verify with `sha256sum -c SHA256SUMS`.
 - Every archive has a GitHub build provenance attestation:
