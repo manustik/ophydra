@@ -222,6 +222,55 @@ with `--report`):
   all dynamic values HTML-escaped. No scripts or external resources are
   referenced.
 
+## Local read-only HTTP API (`ophydra serve`)
+
+`ophydra serve [--bind ADDR]` starts a loopback-only, read-only HTTP/1.1
+server (default `127.0.0.1:7878`; non-loopback addresses are rejected with
+exit code `2`). It uses the same history database as the CLI (`--db`,
+`OPHYDRA_DB` or the platform default) and has no write, replay or execution
+endpoints, no CORS headers and no TLS/authentication. Requests must carry a
+`Host` header for `localhost`, `127.0.0.1` or `[::1]` (with an optional port
+matching the listener); other hosts are rejected with `400 invalid_host`.
+
+| Endpoint | Response |
+|---|---|
+| `GET /` | Self-contained HTML dashboard listing up to 50 recent runs with links to reports; inline CSS only, no JavaScript or external resources. |
+| `GET /api/health` | `{"status":"ok","name":"ophydra","version":"<crate version>"}` |
+| `GET /api/runs` | `{"runs":[RunSummary...]}` (the `HistoryList` shape above). Optional query parameter `limit` in `1..=200`, default 20. Unknown query parameters are rejected. |
+| `GET /api/runs/{run_id}` | `StoredRun` JSON (the `history show` shape above). |
+| `GET /api/runs/{run_id}/report/{json\|csv\|html}` | Report in the selected format: `AuditResult` JSON (`application/json; charset=utf-8`), CSV (`text/csv; charset=utf-8`) or self-contained HTML (`text/html; charset=utf-8`). |
+| `GET /metrics` | Prometheus text exposition (`text/plain; version=0.0.4; charset=utf-8`). |
+
+Errors use a structured JSON body:
+
+```json
+{
+  "error": {
+    "code": "invalid_limit",
+    "message": "limit must be an integer between 1 and 200"
+  }
+}
+```
+
+Error codes: `missing_host`/`invalid_host` (`400`), `invalid_query` (`400`),
+`invalid_limit` (`400`), `invalid_run_id` (`400`),
+`unsupported_report_format` (`400`), `run_not_found` (`404`), `not_found`
+(`404`) and `internal_error` (`500`, generic message; details are logged only
+to stderr). Unsupported HTTP methods receive `405`.
+
+`/metrics` exposes:
+
+- `ophydra_build_info{version="<crate version>"} 1`
+- `ophydra_history_schema_version <u32>`
+- `ophydra_history_runs_total <count>`
+- `ophydra_history_runs{status="<status>"} <count>` (one series per stored
+  status)
+
+Every response includes `Content-Security-Policy: default-src 'none';
+style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`,
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+
 ## Persistence and error handling
 
 - Runs from `run`, `demo` and `replay` are stored in SQLite by default; use

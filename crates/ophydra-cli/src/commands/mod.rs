@@ -7,4 +7,5 @@ pub mod generate;
 pub mod history;
 pub mod replay;
 pub mod run;
+pub mod serve;
 pub mod version;

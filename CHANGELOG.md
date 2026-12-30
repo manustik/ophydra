@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+Phase 5A — local operational tooling (read-only, loopback-only; no remote
+access, write endpoints, TLS, authentication, live adapters or network/TLS
+auditing).
+
+### Added
+
+- **`ophydra serve [--bind ADDR]`** (`crates/ophydra-cli/src/commands/serve.rs`,
+  ADR 0013): loopback-only, read-only local HTTP/1.1 server using `axum` 0.8
+  (`http1`, `json`, `query`, `tokio` features) with graceful Ctrl+C shutdown.
+  Default bind `127.0.0.1:7878`; non-loopback bind addresses are rejected with
+  exit code `2` before opening the database or socket.
+- **Read-only endpoints:** server-rendered HTML dashboard `/` (latest 50 runs,
+  inline CSS only, no JavaScript or external resources, all dynamic values
+  escaped), `/api/health`, `/api/runs?limit=N` (default 20, range 1–200,
+  unknown query parameters rejected), `/api/runs/{run_id}` (`StoredRun` JSON),
+  `/api/runs/{run_id}/report/{json|csv|html}` and Prometheus text `/metrics`
+  (`ophydra_build_info`, `ophydra_history_schema_version`,
+  `ophydra_history_runs_total`, `ophydra_history_runs{status=...}`).
+- **Security controls:** strict `Host` header allowlist (`localhost`,
+  `127.0.0.1`, `[::1]` with matching port) against DNS rebinding; no CORS;
+  structured JSON error bodies (`{"error":{"code","message"}}`); security
+  headers on every response (`Content-Security-Policy: default-src 'none';
+  style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`,
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`).
+- **`RunStore::count_by_status`** in `ophydra-store` backing the metrics
+  endpoint.
+- **Tests:** router-level HTTP tests (endpoints, structured errors, report
+  formats, Host validation, security headers, dashboard escaping/metrics) and
+  `crates/ophydra-cli/tests/serve.rs`, an end-to-end smoke test against the
+  built binary over a real loopback socket; CLI test for non-loopback bind
+  rejection.
+- **Documentation:** ADR 0013 (local read-only operational API), threat-model
+  section for local HTTP (DNS rebinding, CORS, XSS/CSP, loopback enforcement,
+  read-only surface), local API section in `docs/json-output.md`, README,
+  architecture and roadmap updates.
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.6.0`.
+- `ophydra-cli` adds `axum` (no default features; `http1`, `json`, `query`,
+  `tokio`), Tokio `net` feature and dev-dependency `tower` 0.5 (`util`).
+  `Cargo.lock` updated with the new HTTP stack (`axum` 0.8.9, Hyper 1.13,
+  `http` 1.6, `tower` 0.5.3 and transitive crates).
+- `docs/roadmap.md`: Phase 5A delivered; remote lab management, OpenTelemetry
+  and containerized test environments remain future work requiring review.
+
 ## [0.5.0] - 2026-12-30
 
 Phase 4 — Stage 1: static external adapter support (no dynamic plugins,
@@ -335,7 +384,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/manustik/ophydra/releases/tag/v0.6.0
 [0.5.0]: https://github.com/manustik/ophydra/releases/tag/v0.5.0
 [0.4.2]: https://github.com/manustik/ophydra/releases/tag/v0.4.2
 [0.4.1]: https://github.com/manustik/ophydra/releases/tag/v0.4.1

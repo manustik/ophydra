@@ -38,6 +38,7 @@ async fn main() -> ExitCode {
             report,
             output,
         } => commands::export::run(&run_id, report, output.as_deref(), db),
+        Command::Serve { bind } => commands::serve::run(bind, db).await,
         Command::Completions { shell } => Ok(commands::generate::completions(shell)),
         Command::Man => commands::generate::man(),
     };

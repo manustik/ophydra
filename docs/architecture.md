@@ -170,6 +170,7 @@ Binary `ophydra`, built with Clap.
 | `ophydra history show <RUN_ID>` | Shows a stored run (metadata plus result table, or `StoredRun` JSON including the configuration snapshot). |
 | `ophydra replay <RUN_ID>` | Re-validates the stored configuration snapshot through the same loader, policy and adapter validation, re-executes it and stores the new run with `source = replay` and `replayed_from`. |
 | `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Exports a stored result to stdout or a file. |
+| `ophydra serve [--bind ADDR]` | Runs the loopback-only, read-only local HTTP server (default `127.0.0.1:7878`; non-loopback rejected): HTML dashboard `/`, JSON API `/api/health`, `/api/runs`, `/api/runs/<RUN_ID>`, `/api/runs/<RUN_ID>/report/{json\|csv\|html}` and Prometheus `/metrics`. |
 | `ophydra completions <SHELL>` | Prints shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Prints the generated roff man page. |
 
@@ -183,6 +184,23 @@ platform data directory (`%LOCALAPPDATA%\ophydra\ophydra.db`,
 `$XDG_DATA_HOME/ophydra/ophydra.db` or
 `~/.local/share/ophydra/ophydra.db`). JSON Schemas for the outputs live in
 `docs/schema/` and are checked by contract tests.
+
+### Local operational API (v0.6.0, ADR 0013)
+
+`ophydra serve` is implemented as a private module in `ophydra-cli`
+(`commands/serve.rs`) using `axum` 0.8 (HTTP/1, JSON, query and Tokio features
+only) over the existing history store and report renderers. It opens the
+database once at startup to validate/migrate it and per request for reads.
+Non-loopback bind addresses are rejected before opening anything. The router
+has only read-only GET routes, a strict `Host` check (`localhost`,
+`127.0.0.1`, `[::1]` with matching port), no CORS and no write/execution
+endpoints. Responses carry `Content-Security-Policy`, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy` and `Cache-Control` headers. The dashboard
+and HTML reports are self-contained with inline CSS, no scripts or external
+resources and escaped dynamic values. `/metrics` renders Prometheus text from
+`RunStore::count_runs`, `count_by_status` and `schema_version`. Ctrl+C performs
+a graceful shutdown. The API is documented in `docs/json-output.md` and the
+security analysis in `docs/threat-model.md`.
 
 ### Persistence and replay model
 
@@ -216,12 +234,15 @@ rendered from the stored `AuditResult` without re-executing anything.
   contract, pass conformance and register statically through
   `ophydra_engine::AdapterRegistry` without changing core or engine. The default
   `ophydra` CLI still links only the built-in simulator.
+- **ADR 0013 (local operational API): accepted and implemented in v0.6.0.**
+  Loopback-only, read-only HTTP dashboard/API/metrics in `ophydra-cli`; no
+  remote access, TLS, write endpoints or audit execution over HTTP.
 - **Still Proposed, not implemented or active:** ADR 0010 (live adapter
   security/authorization gate; scope policy v2 is a data model only), ADR 0011
   (rustls TLS abstraction deferred until a reviewed adapter needs it), and ADR
   0012 Stages 2–3 (manifest-based plugin discovery, signing, out-of-process
   plugins, optional WASM; dynamic library loading rejected). There are no live
-  adapters, network/TLS code or plugin loading in the build.
+  adapters, outbound network/TLS code or plugin loading in the build.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit
@@ -291,8 +312,14 @@ never-started targets, `skipped`/`cancelled` on cancellation.
   test in `crates/ophydra-lab/tests/conformance.rs`.
 - CLI end-to-end tests driving the built binary and fixtures:
   `crates/ophydra-cli/tests/cli.rs` (including `run`, history, replay,
-  export, completions and man). Tests isolate persistence with a per-process
-  `OPHYDRA_DB` path or an explicit `--db` temporary database.
+  export, `serve` bind validation, completions and man). Tests isolate
+  persistence with a per-process `OPHYDRA_DB` path or an explicit `--db`
+  temporary database.
+- Local API tests: router-level unit tests in
+  `crates/ophydra-cli/src/commands/serve.rs` cover endpoints, errors, headers,
+  Host validation, dashboard escaping and metrics; `crates/ophydra-cli/tests/serve.rs`
+  runs the built binary on a real loopback socket and checks health, dashboard,
+  reports, metrics, Host rejection and 404 responses end to end.
 - External adapter example: `examples/custom-adapter` (`publish = false`) is a
   workspace member whose tests run `ophydra-conformance` and execute the
   external simulated adapter through `ophydra-engine::Engine` using only the
@@ -360,6 +387,8 @@ runner after publication when capacity permits. See ADR 0008 and
 | `tokio`, `tokio-util` | engine, lab, conformance, cli | Async runtime, `JoinSet`, timers, `CancellationToken`. |
 | `clap` | cli | Command-line parsing. |
 | `clap_complete`, `clap_mangen` | cli | Shell completions and man page generation. |
+| `axum` (`http1`, `json`, `query`, `tokio`) | cli | Loopback-only read-only local HTTP server for dashboard/API/metrics (ADR 0013). |
+| `tower` (`util`, dev only) | cli tests | In-process `Router::oneshot` HTTP tests. |
 | `toml` | cli (and core tests) | TOML configuration parsing and demo snapshot serialization. |
 | `rusqlite` (bundled) | store | Versioned SQLite persistence with embedded SQLite, no system library. |
 | `anyhow` | cli | Application-boundary error reporting. |

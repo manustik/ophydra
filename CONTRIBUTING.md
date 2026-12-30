@@ -81,6 +81,10 @@ Linux and Windows builds.
   and fast.
 - CLI behaviour is covered end to end in `crates/ophydra-cli/tests/cli.rs`;
   JSON output against the published schemas in `crates/ophydra-cli/tests/schema.rs`.
+- Local API behaviour is covered by router tests in
+  `crates/ophydra-cli/src/commands/serve.rs` and the real-socket smoke test in
+  `crates/ophydra-cli/tests/serve.rs`; add tests for new routes, headers, error
+  shapes or escaping rules.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
@@ -129,6 +133,12 @@ Linux and Windows builds.
   explicit maintainer approval required by those ADRs. External adapter
   contributions must follow `docs/adapters.md` and pass
   `ophydra-conformance`.
+- Local API/dashboard rules (ADR 0013): `ophydra serve` stays loopback-only
+  and read-only. Non-loopback binds, TLS, authentication, CORS, write/delete/
+  replay/execution endpoints or outbound network calls from the API are out of
+  scope and require a new ADR, threat-model update and maintainer approval.
+  Keep `Host` validation, security headers/CSP and HTML escaping intact, and
+  add tests for every new route or response header.
 
 ## Architecture decisions
 
