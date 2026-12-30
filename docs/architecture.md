@@ -40,7 +40,8 @@ Pure domain layer. Dependencies: `serde`, `serde_json`, `thiserror`,
 | `models` | `AuditPlan`, `TargetDescriptor`, `TargetLabel`, `AdapterOptions`, `CheckOutcome`, `AuditFinding`, `ResultSummary`, `AuditResult`, `ExecutionBudget`, `ExecutionMode`, `AdapterMetadata`, `AdapterCapabilities`, `ExecutionContext`. |
 | `errors` | `ErrorCategory` and sanitized `AdapterError`. |
 | `state` | `ExecutionStatus`, `InvalidTransition`, `StateTracker`. |
-| `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`. |
+| `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`; attaches a default-deny inert `NetworkScope`. |
+| `scope` | Inert policy-v2 network scope model: validated `HostPattern` (exact DNS, constrained `*.suffix`, IP, CIDR), `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, default-deny `NetworkScope::authorize` and optional `min_interval_ms`. No network code consumes it. |
 | `config` | Strict TOML-shaped `AuditConfig` schema, `ConfigIssue`, `compile()`. |
 | `redaction` | `SecretString`, `is_sensitive_key`, `sanitize_text`, `sanitize_metadata`. |
 | `events` | `AuditEvent`, `EventKind`, `Component`, `EventSink`, `CollectingSink`, `NullEventSink`. |
@@ -107,6 +108,12 @@ with valid, pending and invalid option samples plus forbidden substrings and
 checks:
 
 - non-empty metadata name, version and description;
+- contract v2 metadata (ADR 0009): `interface_version` within
+  `1..=SUPPORTED_ADAPTER_INTERFACE_VERSION`, `config_schema_version >= 1`,
+  non-empty `authentication` and `check_modes`, simulated/in-process/network
+  consistency, `network_access` requiring a non-in-process transport, and
+  `determinism == deterministic` whenever the suite requires deterministic
+  checks;
 - simulation-only capabilities (`simulated = true`, `network_access = false`)
   when `require_simulation_only` is enabled (default);
 - valid options pass `validate_config`, complete `check` within the check
@@ -184,16 +191,25 @@ schema-checked, semantically compiled, authorized by the policy it contains
 and validated against the registered adapter before execution. Reports are
 rendered from the stored `AuditResult` without re-executing anything.
 
-### Phase 2 and Phase 4 design status
+### Phase 2 and Phase 4 status
 
-Phase 2 and Phase 4 are documented as **Proposed** ADRs and are not
-implemented or activated: ADR 0009 (adapter contract v2 and capability
-metadata), ADR 0010 (live adapter security and authorization review gate and
-scope policy v2 design), ADR 0011 (rustls-based TLS abstraction deferred until
-a reviewed adapter needs it) and ADR 0012 (staged extensibility/plugin model:
-vetted static crates, out-of-process capability-scoped plugins, optional WASM;
-dynamic library loading rejected). There are no live adapters, network/TLS
-code or plugin loading in the current build.
+- **ADR 0009 (adapter contract v2/capability metadata): accepted and
+  implemented in v0.4.0.** `AdapterMetadata` carries `interface_version` and
+  `AdapterCapabilities` carries transport, authentication, config schema
+  version, determinism, risk and check modes. The engine rejects interface
+  versions outside `1..=SUPPORTED_ADAPTER_INTERFACE_VERSION` with
+  `UnsupportedInterfaceVersion` before policy evaluation/scheduling, and the
+  conformance suite enforces the metadata invariants. Lifecycle hooks remain
+  unchanged (stateless `validate_config` + one `check` per attempt).
+- **Inert policy v2 network scope:** `ophydra-core::scope` implements validated
+  host/port/transport grants and default-deny authorization for future policy
+  work. `ScopePolicy` defaults to `NetworkScope::deny_all()` and can attach an
+  explicit scope with `with_network_scope`. No network code consumes it.
+- **Still Proposed, not implemented or active:** ADR 0010 (live adapter
+  security/authorization gate; scope policy v2 is a data model only), ADR 0011
+  (rustls TLS abstraction deferred until a reviewed adapter needs it) and ADR
+  0012 (staged plugin/extensibility model; dynamic loading rejected). There
+  are no live adapters, network/TLS code or plugin loading in the build.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit

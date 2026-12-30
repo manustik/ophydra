@@ -140,7 +140,8 @@ Out of scope:
   HTML reports escape all dynamic values and use a restrictive CSP; CSV
   neutralizes formula-leading values. The proposed Phase 2/4 ADRs (0009–0012)
   are design documents only and do not enable live adapters, network/TLS code
-  or plugin loading.
+  or plugin loading. ADR 0009 is implemented as metadata/versioning checks
+  only; the network scope types are inert and default-deny.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

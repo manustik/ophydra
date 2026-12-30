@@ -92,7 +92,10 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use ophydra_core::errors::AdapterError;
-    use ophydra_core::models::{AdapterCapabilities, AdapterOptions, ExecutionContext};
+    use ophydra_core::models::{
+        AdapterCapabilities, AdapterOptions, AuthMechanism, CheckMode, Determinism,
+        ExecutionContext, RiskProfile, SUPPORTED_ADAPTER_INTERFACE_VERSION, TransportKind,
+    };
     use ophydra_core::traits::{CheckRequest, CheckResponse};
 
     #[derive(Debug)]
@@ -107,10 +110,17 @@ mod tests {
                     id: AdapterId::new(id).expect("valid test id"),
                     name: "Dummy".to_owned(),
                     version: "0.0.0".to_owned(),
+                    interface_version: SUPPORTED_ADAPTER_INTERFACE_VERSION,
                     description: "test adapter".to_owned(),
                     capabilities: AdapterCapabilities {
                         simulated: true,
                         network_access: false,
+                        transport: TransportKind::InProcess,
+                        authentication: vec![AuthMechanism::Synthetic],
+                        config_schema_version: 1,
+                        determinism: Determinism::Deterministic,
+                        risk: RiskProfile::default(),
+                        check_modes: vec![CheckMode::SyntheticHandshake],
                     },
                 },
             }

@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use ophydra_core::events::{EventKind, EventSink};
 use ophydra_core::ids::AuditRunId;
-use ophydra_core::models::{AuditPlan, AuditResult, ExecutionContext};
+use ophydra_core::models::{
+    AuditPlan, AuditResult, ExecutionContext, SUPPORTED_ADAPTER_INTERFACE_VERSION,
+};
 use ophydra_core::policy::{AuthorizedPlan, ScopePolicy};
 use ophydra_core::state::ExecutionStatus;
 use ophydra_core::traits::ProtocolAdapter;
@@ -102,6 +104,14 @@ impl Engine {
             .registry
             .get(&plan.adapter)
             .ok_or_else(|| EngineError::AdapterNotRegistered(plan.adapter.clone()))?;
+        let interface_version = adapter.metadata().interface_version;
+        if interface_version == 0 || interface_version > SUPPORTED_ADAPTER_INTERFACE_VERSION {
+            return Err(EngineError::UnsupportedInterfaceVersion {
+                adapter: plan.adapter.clone(),
+                found: interface_version,
+                supported: SUPPORTED_ADAPTER_INTERFACE_VERSION,
+            });
+        }
         let authorized = policy.authorize(plan)?;
         for target in &plan.targets {
             adapter.validate_config(&target.options).map_err(|error| {

@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use ophydra_core::errors::AdapterError;
 use ophydra_core::ids::AdapterId;
 use ophydra_core::models::{
-    AdapterCapabilities, AdapterMetadata, AdapterOptions, CheckOutcome, ExecutionContext,
+    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuthMechanism, CheckMode, CheckOutcome,
+    Determinism, ExecutionContext, RiskProfile, SUPPORTED_ADAPTER_INTERFACE_VERSION, TransportKind,
 };
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use serde::Deserialize;
@@ -56,12 +57,19 @@ impl SimulatedAuthAdapter {
                 id,
                 name: ADAPTER_NAME.to_owned(),
                 version: ADAPTER_VERSION.to_owned(),
+                interface_version: SUPPORTED_ADAPTER_INTERFACE_VERSION,
                 description:
                     "Deterministic in-process simulator; never opens sockets or contacts real services."
                         .to_owned(),
                 capabilities: AdapterCapabilities {
                     simulated: true,
                     network_access: false,
+                    transport: TransportKind::InProcess,
+                    authentication: vec![AuthMechanism::Synthetic],
+                    config_schema_version: 1,
+                    determinism: Determinism::Deterministic,
+                    risk: RiskProfile::default(),
+                    check_modes: vec![CheckMode::SyntheticHandshake],
                 },
             },
         }

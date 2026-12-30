@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use crate::ids::TargetId;
 use crate::models::{AuditPlan, ExecutionBudget, ExecutionMode};
+use crate::scope::NetworkScope;
 
 /// Reason why a plan was not authorized by the policy.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -64,10 +65,14 @@ pub struct ScopePolicy {
     mode: ExecutionMode,
     allowed_targets: BTreeSet<TargetId>,
     budget: ExecutionBudget,
+    network_scope: NetworkScope,
 }
 
 impl ScopePolicy {
     /// Builds a policy for the given mode, budget and explicit allowlist.
+    ///
+    /// The network scope defaults to deny-all and is inert in simulation mode
+    /// until live adapters are approved under ADR 0010.
     #[must_use]
     pub fn new(
         mode: ExecutionMode,
@@ -78,7 +83,21 @@ impl ScopePolicy {
             mode,
             allowed_targets: allowed_targets.into_iter().collect(),
             budget,
+            network_scope: NetworkScope::deny_all(),
         }
+    }
+
+    /// Attaches an explicit network scope (default-deny data model, ADR 0010).
+    #[must_use]
+    pub fn with_network_scope(mut self, network_scope: NetworkScope) -> Self {
+        self.network_scope = network_scope;
+        self
+    }
+
+    /// Network scope attached to this policy.
+    #[must_use]
+    pub fn network_scope(&self) -> &NetworkScope {
+        &self.network_scope
     }
 
     /// Builds a policy that denies every target.
@@ -245,5 +264,39 @@ mod tests {
         let authorized = policy.authorize(&plan(&["lab-1"])).expect("authorized");
         assert_eq!(authorized.budget().max_attempts(), 4);
         assert_eq!(authorized.plan().targets.len(), 1);
+    }
+
+    #[test]
+    fn network_scope_defaults_to_deny_all_and_can_be_attached() {
+        let policy = ScopePolicy::deny_all(budget(4));
+        assert!(policy.network_scope().is_empty());
+        assert_eq!(
+            policy.network_scope().authorize(
+                "api.example.test",
+                443,
+                crate::scope::NetworkTransport::Tls
+            ),
+            Err(crate::scope::NetworkScopeViolation::TargetNotAllowed {
+                host: "api.example.test".to_owned(),
+                port: 443,
+                transport: crate::scope::NetworkTransport::Tls
+            })
+        );
+
+        let grant = crate::scope::NetworkGrant::new(
+            crate::scope::HostPattern::parse("api.example.test").expect("host"),
+            vec![crate::scope::PortRange::parse("443").expect("port")],
+            vec![crate::scope::NetworkTransport::Tls],
+        )
+        .expect("grant");
+        let scope = NetworkScope::new(vec![grant], 100).expect("scope");
+        let policy = ScopePolicy::deny_all(budget(4)).with_network_scope(scope.clone());
+        assert_eq!(policy.network_scope(), &scope);
+        assert!(
+            policy
+                .network_scope()
+                .authorize("api.example.test", 443, crate::scope::NetworkTransport::Tls)
+                .is_ok()
+        );
     }
 }

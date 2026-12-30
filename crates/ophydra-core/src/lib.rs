@@ -13,5 +13,6 @@ pub mod ids;
 pub mod models;
 pub mod policy;
 pub mod redaction;
+pub mod scope;
 pub mod state;
 pub mod traits;

@@ -1,8 +1,9 @@
-# ADR 0009: Adapter contract v2 and capability metadata (proposal)
+# ADR 0009: Adapter contract v2 and capability metadata
 
-- **Status:** Proposed — design only, not implemented
+- **Status:** Accepted — implemented in v0.4.0 (metadata/versioning and conformance checks only; no live adapter, network or TLS code)
 - **Date:** 2026-12-30
 - **Phase:** 2 (Protocol architecture)
+- **Implemented by:** `ophydra-core` metadata v2 types (`interface_version`, `TransportKind`, `AuthMechanism`, `Determinism`, `RiskProfile`, `CheckMode`, `config_schema_version`), engine interface-version rejection, simulator metadata, and expanded `ophydra-conformance` metadata checks. See "Implementation notes" at the end.
 
 ## Context
 
@@ -88,3 +89,21 @@ implemented and no live adapter is permitted by it.
 - The conformance suite becomes the executable specification for the expanded
   metadata.
 - The change is additive and does not alter milestone 1–3 behaviour.
+
+## Implementation notes (v0.4.0)
+
+- `SUPPORTED_ADAPTER_INTERFACE_VERSION = 2`; the engine rejects adapters with
+  `interface_version == 0` or greater than the supported maximum with
+  `EngineError::UnsupportedInterfaceVersion` (configuration error, emitted as
+  a `validation_failed` event before scheduling).
+- `AdapterCapabilities` now carries `simulated`, `network_access`, `transport`,
+  `authentication` (non-empty), `config_schema_version` (>= 1), `determinism`,
+  `risk` and `check_modes` (non-empty).
+- The built-in simulator declares `interface_version = 2`, `in_process`
+  transport, `synthetic` authentication, schema version 1, deterministic
+  behaviour, zero risk flags and `synthetic_handshake` check mode.
+- `ophydra-conformance` enforces interface version, schema version, non-empty
+  authentication/check modes, simulated/transport/network consistency and
+  determinism metadata.
+- Still out of scope and not activated: additional lifecycle hooks, live
+  adapters, network access and TLS.

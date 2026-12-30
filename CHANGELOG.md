@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+Phase 2 implementation in laboratory mode: adapter contract v2 metadata and the
+inert default-deny network scope model. No live adapter, network/TLS code,
+dynamic plugin loading or credential handling is added.
+
+### Added
+
+- **Adapter contract v2 (ADR 0009, now Accepted):**
+  - `AdapterMetadata` gains `interface_version` and expanded
+    `AdapterCapabilities`: `transport` (`in_process`, `tcp`, `tls`, `udp`,
+    `other`), `authentication` (`synthetic`, `password`, `public_key`, `token`,
+    `challenge_response`, `certificate`), `config_schema_version`,
+    `determinism` (`deterministic`, `timing_dependent`, `non_deterministic`),
+    `risk` (`account_lockout_possible`, `rate_limit_sensitive`,
+    `destructive_actions`) and `check_modes` (`synthetic_handshake`,
+    `connection_reachability`, `credential_validation`).
+  - `SUPPORTED_ADAPTER_INTERFACE_VERSION = 2`; the engine rejects adapters
+    declaring version `0` or greater than the supported maximum with
+    `EngineError::UnsupportedInterfaceVersion` before policy/scheduling.
+  - The simulator declares interface version 2, `in_process` transport,
+    `synthetic` authentication, config schema version 1, deterministic
+    behaviour, zero risk flags and `synthetic_handshake` check mode.
+  - `ophydra-conformance` adds checks for `interface_version`,
+    `config_schema_version`, non-empty authentication/check modes,
+    simulated/transport/network consistency and determinism metadata.
+- **Inert network scope model (ADR 0010 design groundwork):**
+  - `ophydra-core::scope`: validated `HostPattern` (exact DNS, constrained
+    `*.suffix` wildcards, IP literal, CIDR), `IpCidr`, `PortRange`,
+    `NetworkTransport`, `NetworkGrant` and default-deny `NetworkScope` with
+    `authorize(host, port, transport)` and optional `min_interval_ms`.
+  - `ScopePolicy` attaches a deny-all `NetworkScope` by default via
+    `with_network_scope`/`network_scope`. No network code consumes these types;
+    the ADR 0010 live gate remains closed.
+- Tests: scope parsing/authorization/serialization tests, engine interface
+  version rejection, conformance metadata-v2 suite tests (132 tests total).
+- ADR 0009 marked Accepted with implementation notes; ADR 0010 updated with
+  the inert data-model note.
+
+### Changed
+
+- Workspace version bumped to `0.4.0`.
+- Documentation updated: README, architecture, JSON contract unaffected,
+  threat model and roadmap.
+
 ## [0.3.0] - 2026-12-30
 
 Phase 3 — Persistence and reporting (simulation-only), plus design proposals
@@ -193,7 +238,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/manustik/ophydra/releases/tag/v0.4.0
 [0.3.0]: https://github.com/manustik/ophydra/releases/tag/v0.3.0
 [0.2.1]: https://github.com/manustik/ophydra/releases/tag/v0.2.1
 [0.2.0]: https://github.com/manustik/ophydra/releases/tag/v0.2.0

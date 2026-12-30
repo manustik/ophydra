@@ -9,7 +9,8 @@ use ophydra_conformance::ConformanceSuite;
 use ophydra_core::errors::AdapterError;
 use ophydra_core::ids::AdapterId;
 use ophydra_core::models::{
-    AdapterCapabilities, AdapterMetadata, AdapterOptions, CheckOutcome, ExecutionContext,
+    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuthMechanism, CheckMode, CheckOutcome,
+    Determinism, ExecutionContext, RiskProfile, SUPPORTED_ADAPTER_INTERFACE_VERSION, TransportKind,
 };
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use serde::Deserialize;
@@ -27,10 +28,21 @@ fn metadata(id: &str, name: &str, simulated: bool, network_access: bool) -> Adap
         id: AdapterId::new(id).expect("valid adapter id"),
         name: name.to_owned(),
         version: "0.1.0-test".to_owned(),
+        interface_version: SUPPORTED_ADAPTER_INTERFACE_VERSION,
         description: "Adapter used to test the conformance suite".to_owned(),
         capabilities: AdapterCapabilities {
             simulated,
             network_access,
+            transport: if network_access {
+                TransportKind::Tcp
+            } else {
+                TransportKind::InProcess
+            },
+            authentication: vec![AuthMechanism::Synthetic],
+            config_schema_version: 1,
+            determinism: Determinism::Deterministic,
+            risk: RiskProfile::default(),
+            check_modes: vec![CheckMode::SyntheticHandshake],
         },
     }
 }
@@ -229,6 +241,40 @@ async fn invalid_options_must_use_configuration_error_category() {
         "{report}"
     );
     assert!(!checks.contains(&"validate_config_rejects_invalid"));
+}
+
+#[tokio::test]
+async fn metadata_v2_violations_are_reported() {
+    let mut bad_metadata = metadata("metadata-bad", "Metadata bad", false, false);
+    bad_metadata.interface_version = SUPPORTED_ADAPTER_INTERFACE_VERSION + 5;
+    bad_metadata.capabilities.config_schema_version = 0;
+    bad_metadata.capabilities.authentication.clear();
+    bad_metadata.capabilities.check_modes.clear();
+    bad_metadata.capabilities.simulated = true;
+    bad_metadata.capabilities.transport = TransportKind::Tcp;
+    let mut adapter = ConfigurableAdapter::good();
+    adapter.metadata = bad_metadata;
+
+    let report = suite_for(adapter).run().await;
+    let checks: Vec<&str> = report.failures.iter().map(|f| f.check).collect();
+    assert!(checks.contains(&"interface_version"), "{report}");
+    assert!(checks.contains(&"config_schema_version"), "{report}");
+    assert!(checks.contains(&"authentication_mechanisms"), "{report}");
+    assert!(checks.contains(&"check_modes"), "{report}");
+    assert!(checks.contains(&"capabilities_consistency"), "{report}");
+}
+
+#[tokio::test]
+async fn non_deterministic_metadata_mismatch_is_reported() {
+    let mut adapter = ConfigurableAdapter::good();
+    adapter.metadata.capabilities.determinism = Determinism::NonDeterministic;
+    let report = ConformanceSuite::new(Arc::new(adapter))
+        .with_valid_options([options(json!({ "mode": "ok" }))])
+        .require_deterministic(true)
+        .run()
+        .await;
+    let checks: Vec<&str> = report.failures.iter().map(|f| f.check).collect();
+    assert!(checks.contains(&"determinism_metadata"), "{report}");
 }
 
 #[tokio::test]
