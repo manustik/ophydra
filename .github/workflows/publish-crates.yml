@@ -100,8 +100,8 @@ jobs:
             return 1
           }
 
-          # Order matters: each crate's release dependencies must exist first.
-          for crate in ophydra-core ophydra-lab ophydra-engine ophydra-conformance ophydra-report ophydra-store ophydra-cli; do
+          # Order matters: each crate's release (and dev) dependencies must exist first.
+          for crate in ophydra-core ophydra-conformance ophydra-lab ophydra-engine ophydra-report ophydra-store ophydra-cli; do
             if crate_exists "$crate"; then
               echo "==> ${crate} ${version} already published; skipping"
               continue

@@ -73,8 +73,8 @@ push. It uses crates.io Trusted Publishing (GitHub OIDC) and stores no token.
 1. Reserve the crate names with the maintainer's crates.io account (first
    publication of a brand-new crate requires a crates.io account/API token;
    if an API token is created, register it in the sensitive-data registry and
-   never commit it). Crates in dependency order:
-   `ophydra-core`, `ophydra-lab`, `ophydra-engine`, `ophydra-conformance`,
+   never commit it). Crates in dependency order (including dev-dependencies):
+   `ophydra-core`, `ophydra-conformance`, `ophydra-lab`, `ophydra-engine`,
    `ophydra-report`, `ophydra-store`, `ophydra-cli`.
 2. For each crate, open crates.io → crate → **Settings → Trusted Publishing**
    and add a GitHub publisher:
