@@ -1,0 +1,24 @@
+[package]
+name = "ophydra-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Bounded asynchronous execution engine for Ophydra"
+
+[dependencies]
+async-trait.workspace = true
+ophydra-core.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+ophydra-lab.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
+
+[lints]
+workspace = true

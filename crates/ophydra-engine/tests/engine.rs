@@ -1,0 +1,697 @@
+//! Integration tests for the execution engine.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use ophydra_core::errors::{AdapterError, ErrorCategory};
+use ophydra_core::events::{CollectingSink, Component, EventKind};
+use ophydra_core::ids::{AdapterId, TargetId};
+use ophydra_core::models::{
+    AdapterCapabilities, AdapterMetadata, AdapterOptions, AuditPlan, CheckOutcome, ExecutionBudget,
+    ExecutionContext, ExecutionMode, TargetDescriptor, TargetLabel,
+};
+use ophydra_core::policy::{PolicyViolation, ScopePolicy};
+use ophydra_core::state::ExecutionStatus;
+use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
+use ophydra_engine::{AdapterRegistry, Engine, EngineError, RunControl};
+use ophydra_lab::SimulatedAuthAdapter;
+use serde_json::{Value, json};
+
+fn metadata(id: &str) -> AdapterMetadata {
+    AdapterMetadata {
+        id: AdapterId::new(id).expect("valid test adapter id"),
+        name: format!("Test adapter {id}"),
+        version: "0.1.0-test".to_owned(),
+        description: "Adapter used by engine tests".to_owned(),
+        capabilities: AdapterCapabilities {
+            simulated: true,
+            network_access: false,
+        },
+    }
+}
+
+fn options(value: Value) -> AdapterOptions {
+    let Value::Object(map) = value else {
+        panic!("options must be an object");
+    };
+    AdapterOptions::from_map(map)
+}
+
+fn target(id: &str, value: Value) -> TargetDescriptor {
+    TargetDescriptor {
+        id: TargetId::new(id).expect("valid test target id"),
+        label: TargetLabel::new(format!("Synthetic target {id}")).expect("valid label"),
+        options: options(value),
+    }
+}
+
+fn plan(adapter: &str, targets: Vec<TargetDescriptor>) -> AuditPlan {
+    AuditPlan::new(AdapterId::new(adapter).expect("valid adapter id"), targets)
+}
+
+fn policy_for(
+    plan: &AuditPlan,
+    max_attempts: u32,
+    max_concurrency: u32,
+    attempt_timeout_ms: u64,
+    run_timeout_ms: u64,
+) -> ScopePolicy {
+    let budget = ExecutionBudget::new(
+        max_attempts,
+        max_concurrency,
+        Duration::from_millis(attempt_timeout_ms),
+        Duration::from_millis(run_timeout_ms),
+    )
+    .expect("valid test budget");
+    ScopePolicy::new(
+        ExecutionMode::Laboratory,
+        budget,
+        plan.targets.iter().map(|target| target.id.clone()),
+    )
+}
+
+fn engine_with_simulator() -> Engine {
+    let mut registry = AdapterRegistry::new();
+    registry
+        .register(Arc::new(SimulatedAuthAdapter::new()))
+        .expect("simulator registers");
+    Engine::new(registry)
+}
+
+fn engine_with(adapter: Arc<dyn ProtocolAdapter>) -> Engine {
+    let mut registry = AdapterRegistry::new();
+    registry.register(adapter).expect("adapter registers");
+    Engine::new(registry)
+}
+
+#[derive(Debug)]
+struct SlowAdapter {
+    metadata: AdapterMetadata,
+    delay: Duration,
+    in_flight: AtomicUsize,
+    max_in_flight: AtomicUsize,
+    calls: AtomicUsize,
+}
+
+impl SlowAdapter {
+    fn new(delay: Duration) -> Self {
+        Self {
+            metadata: metadata("slow"),
+            delay,
+            in_flight: AtomicUsize::new(0),
+            max_in_flight: AtomicUsize::new(0),
+            calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+#[async_trait]
+impl ProtocolAdapter for SlowAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, _options: &AdapterOptions) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    async fn check(&self, _context: &ExecutionContext, _request: CheckRequest) -> CheckResponse {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let current = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_in_flight.fetch_max(current, Ordering::SeqCst);
+        tokio::time::sleep(self.delay).await;
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        CheckResponse::outcome(CheckOutcome::Passed, "slow check finished")
+    }
+}
+
+#[derive(Debug)]
+struct PendingAdapter {
+    metadata: AdapterMetadata,
+}
+
+impl PendingAdapter {
+    fn new() -> Self {
+        Self {
+            metadata: metadata("pending"),
+        }
+    }
+}
+
+#[async_trait]
+impl ProtocolAdapter for PendingAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, _options: &AdapterOptions) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    async fn check(&self, _context: &ExecutionContext, _request: CheckRequest) -> CheckResponse {
+        std::future::pending::<CheckResponse>().await
+    }
+}
+
+#[derive(Debug)]
+struct PanicAdapter {
+    metadata: AdapterMetadata,
+}
+
+#[async_trait]
+impl ProtocolAdapter for PanicAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, _options: &AdapterOptions) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    async fn check(&self, _context: &ExecutionContext, _request: CheckRequest) -> CheckResponse {
+        panic!("synthetic adapter panic for test");
+    }
+}
+
+#[derive(Debug)]
+struct LeakyErrorAdapter {
+    metadata: AdapterMetadata,
+}
+
+#[async_trait]
+impl ProtocolAdapter for LeakyErrorAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, _options: &AdapterOptions) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    async fn check(&self, _context: &ExecutionContext, _request: CheckRequest) -> CheckResponse {
+        CheckResponse::error(AdapterError::new(
+            ErrorCategory::Protocol,
+            "upstream echoed password=supersecret123 then closed the connection",
+        ))
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn simulator_plan_covers_every_scenario_with_expected_findings() {
+    let targets = vec![
+        target("lab-accepted", json!({ "scenario": "accepted" })),
+        target("lab-rejected", json!({ "scenario": "rejected" })),
+        target("lab-unavailable", json!({ "scenario": "unavailable" })),
+        target("lab-timeout", json!({ "scenario": "timeout" })),
+        target(
+            "lab-protocol-error",
+            json!({ "scenario": "protocol_error" }),
+        ),
+        target(
+            "lab-inconsistent",
+            json!({ "scenario": "inconsistent_response" }),
+        ),
+        target(
+            "lab-invalid-config",
+            json!({ "scenario": "invalid_config" }),
+        ),
+    ];
+    let plan = plan("simulator", targets);
+    let policy = policy_for(&plan, 7, 3, 40, 2_000);
+    let engine = engine_with_simulator();
+    let control = RunControl::new();
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &control, &sink)
+        .await
+        .expect("run completes");
+
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert_eq!(result.findings.len(), 7);
+
+    let expected = [
+        ("lab-accepted", CheckOutcome::Passed, None),
+        ("lab-rejected", CheckOutcome::Failed, None),
+        (
+            "lab-unavailable",
+            CheckOutcome::Inconclusive,
+            Some(ErrorCategory::Unavailable),
+        ),
+        (
+            "lab-timeout",
+            CheckOutcome::Inconclusive,
+            Some(ErrorCategory::Timeout),
+        ),
+        (
+            "lab-protocol-error",
+            CheckOutcome::Inconclusive,
+            Some(ErrorCategory::Protocol),
+        ),
+        ("lab-inconsistent", CheckOutcome::Inconclusive, None),
+        (
+            "lab-invalid-config",
+            CheckOutcome::Skipped,
+            Some(ErrorCategory::Configuration),
+        ),
+    ];
+    for (finding, (id, outcome, category)) in result.findings.iter().zip(expected) {
+        assert_eq!(finding.target.as_str(), id);
+        assert_eq!(finding.outcome, outcome, "target {id}");
+        assert_eq!(finding.error_category, category, "target {id}");
+    }
+    assert_eq!(result.summary.total, 7);
+    assert_eq!(result.summary.passed, 1);
+    assert_eq!(result.summary.failed, 1);
+    assert_eq!(result.summary.inconclusive, 4);
+    assert_eq!(result.summary.skipped, 1);
+    assert_eq!(result.summary.not_applicable, 0);
+
+    let events = sink.snapshot();
+    assert_eq!(events[0].kind, EventKind::ValidationStarted);
+    assert_eq!(events[0].state, ExecutionStatus::Validating);
+    assert_eq!(events[1].kind, EventKind::ValidationPassed);
+    assert_eq!(events[1].state, ExecutionStatus::Running);
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::RunCompleted);
+    assert_eq!(last.state, ExecutionStatus::Completed);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptStarted)
+            .count(),
+        7
+    );
+    let finished: Vec<_> = events
+        .iter()
+        .filter(|event| event.kind == EventKind::AttemptFinished)
+        .collect();
+    assert_eq!(finished.len(), 7);
+    for (event, finding) in finished.iter().zip(&result.findings) {
+        assert_eq!(event.target.as_ref(), Some(&finding.target));
+        assert_eq!(event.outcome, Some(finding.outcome));
+        assert_eq!(event.error_category, finding.error_category);
+    }
+    assert!(events.iter().all(|event| event.run_id == result.run_id));
+    assert_eq!(result.adapter.as_str(), "simulator");
+}
+
+#[tokio::test]
+async fn unregistered_adapter_fails_validation() {
+    let plan = plan(
+        "missing",
+        vec![target("lab-1", json!({ "scenario": "accepted" }))],
+    );
+    let policy = policy_for(&plan, 2, 1, 100, 1_000);
+    let engine = Engine::new(AdapterRegistry::new());
+    let sink = CollectingSink::new();
+
+    let error = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect_err("adapter is not registered");
+    assert_eq!(
+        error,
+        EngineError::AdapterNotRegistered(AdapterId::new("missing").expect("valid id"))
+    );
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::ValidationFailed);
+    assert_eq!(last.state, ExecutionStatus::Failed);
+    assert_eq!(last.error_category, Some(ErrorCategory::Configuration));
+    assert_eq!(last.component, Component::Engine);
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::AttemptStarted)
+    );
+}
+
+#[tokio::test]
+async fn policy_denial_is_enforced_by_the_engine() {
+    let plan = plan(
+        "simulator",
+        vec![target("lab-1", json!({ "scenario": "accepted" }))],
+    );
+    let budget = ExecutionBudget::new(4, 2, Duration::from_millis(100), Duration::from_secs(1))
+        .expect("valid budget");
+    let policy = ScopePolicy::deny_all(budget);
+    let engine = engine_with_simulator();
+    let sink = CollectingSink::new();
+
+    let error = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect_err("deny-all policy rejects the plan");
+    assert!(matches!(
+        error,
+        EngineError::Policy(PolicyViolation::TargetNotAllowed { .. })
+    ));
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::ValidationFailed);
+    assert_eq!(last.state, ExecutionStatus::Failed);
+    assert_eq!(last.error_category, Some(ErrorCategory::PolicyDenied));
+    assert_eq!(last.component, Component::Policy);
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::AttemptStarted)
+    );
+}
+
+#[tokio::test]
+async fn adapter_config_validation_runs_before_execution() {
+    let plan = plan(
+        "simulator",
+        vec![target("lab-1", json!({ "scenario": "not-a-scenario" }))],
+    );
+    let policy = policy_for(&plan, 2, 1, 100, 1_000);
+    let engine = engine_with_simulator();
+    let sink = CollectingSink::new();
+
+    let error = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect_err("invalid options are rejected");
+    assert!(matches!(
+        error,
+        EngineError::AdapterConfig { ref target, .. } if target.as_str() == "lab-1"
+    ));
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::ValidationFailed);
+    assert_eq!(last.error_category, Some(ErrorCategory::Configuration));
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::AttemptStarted)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrency_never_exceeds_budget_and_all_attempts_complete() {
+    let adapter = Arc::new(SlowAdapter::new(Duration::from_millis(10)));
+    let engine = engine_with(adapter.clone());
+    let targets: Vec<TargetDescriptor> = (0..8)
+        .map(|index| target(&format!("lab-{index}"), json!({})))
+        .collect();
+    let plan = plan("slow", targets);
+    let policy = policy_for(&plan, 8, 2, 100, 5_000);
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect("run completes");
+
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert!(
+        result
+            .findings
+            .iter()
+            .all(|f| f.outcome == CheckOutcome::Passed)
+    );
+    assert_eq!(adapter.calls.load(Ordering::SeqCst), 8);
+    assert_eq!(adapter.max_in_flight.load(Ordering::SeqCst), 2);
+
+    let ids: Vec<&str> = result
+        .findings
+        .iter()
+        .map(|finding| finding.target.as_str())
+        .collect();
+    let expected: Vec<String> = (0..8).map(|index| format!("lab-{index}")).collect();
+    assert_eq!(ids, expected.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_interrupts_in_flight_and_skips_pending_targets() {
+    let engine = engine_with(Arc::new(PendingAdapter::new()));
+    let targets = vec![
+        target("lab-1", json!({})),
+        target("lab-2", json!({})),
+        target("lab-3", json!({})),
+    ];
+    let plan = plan("pending", targets);
+    let policy = policy_for(&plan, 3, 1, 5_000, 20_000);
+    let control = RunControl::new();
+    let task_control = control.clone();
+    let sink = Arc::new(CollectingSink::new());
+    let task_sink = Arc::clone(&sink);
+
+    let handle = tokio::spawn(async move {
+        engine
+            .run(&plan, &policy, &task_control, task_sink.as_ref())
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    control.cancel();
+    let result = handle
+        .await
+        .expect("task joins")
+        .expect("run returns result");
+
+    assert_eq!(result.status, ExecutionStatus::Cancelled);
+    assert_eq!(result.findings.len(), 3);
+    for finding in &result.findings {
+        assert_eq!(finding.outcome, CheckOutcome::Skipped);
+        assert_eq!(finding.error_category, Some(ErrorCategory::Cancelled));
+    }
+    assert!(
+        result.findings[0]
+            .detail
+            .contains("before the attempt completed")
+    );
+    assert!(
+        result.findings[1]
+            .detail
+            .contains("before the attempt started")
+    );
+    assert!(
+        result.findings[2]
+            .detail
+            .contains("before the attempt started")
+    );
+
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::RunCancelled);
+    assert_eq!(last.state, ExecutionStatus::Cancelled);
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::RunCompleted)
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptStarted)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn cancellation_before_start_skips_every_target() {
+    let plan = plan(
+        "simulator",
+        vec![
+            target("lab-1", json!({ "scenario": "accepted" })),
+            target("lab-2", json!({ "scenario": "accepted" })),
+        ],
+    );
+    let policy = policy_for(&plan, 2, 1, 100, 1_000);
+    let engine = engine_with_simulator();
+    let control = RunControl::new();
+    control.cancel();
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &control, &sink)
+        .await
+        .expect("run returns result");
+    assert_eq!(result.status, ExecutionStatus::Cancelled);
+    assert!(
+        result
+            .findings
+            .iter()
+            .all(|finding| finding.outcome == CheckOutcome::Skipped
+                && finding.error_category == Some(ErrorCategory::Cancelled))
+    );
+    let events = sink.snapshot();
+    assert!(
+        events
+            .iter()
+            .any(|event| event.kind == EventKind::ValidationPassed)
+    );
+    assert_eq!(
+        events.last().map(|event| event.kind),
+        Some(EventKind::RunCancelled)
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|event| event.kind == EventKind::AttemptStarted)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_deadline_interrupts_in_flight_and_marks_remaining_timeout() {
+    let engine = engine_with(Arc::new(PendingAdapter::new()));
+    let targets = vec![
+        target("lab-1", json!({})),
+        target("lab-2", json!({})),
+        target("lab-3", json!({})),
+    ];
+    let plan = plan("pending", targets);
+    let policy = policy_for(&plan, 3, 1, 5_000, 100);
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect("run returns result");
+
+    assert_eq!(result.status, ExecutionStatus::TimedOut);
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Inconclusive);
+    assert_eq!(
+        result.findings[0].error_category,
+        Some(ErrorCategory::Timeout)
+    );
+    assert!(
+        result.findings[0]
+            .detail
+            .contains("before the attempt completed")
+    );
+    for finding in &result.findings[1..] {
+        assert_eq!(finding.outcome, CheckOutcome::Skipped);
+        assert_eq!(finding.error_category, Some(ErrorCategory::Timeout));
+        assert!(finding.detail.contains("before the attempt started"));
+    }
+    let events = sink.snapshot();
+    let last = events.last().expect("events exist");
+    assert_eq!(last.kind, EventKind::RunTimedOut);
+    assert_eq!(last.state, ExecutionStatus::TimedOut);
+}
+
+#[tokio::test(start_paused = true)]
+async fn attempt_timeout_is_inconclusive_and_does_not_abort_the_run() {
+    let plan = plan(
+        "simulator",
+        vec![
+            target("lab-slow", json!({ "scenario": "timeout" })),
+            target("lab-ok", json!({ "scenario": "accepted" })),
+        ],
+    );
+    let policy = policy_for(&plan, 2, 2, 30, 2_000);
+    let engine = engine_with_simulator();
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect("run completes");
+
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Inconclusive);
+    assert_eq!(
+        result.findings[0].error_category,
+        Some(ErrorCategory::Timeout)
+    );
+    assert!(result.findings[0].detail.contains("30 ms"));
+    assert_eq!(result.findings[1].outcome, CheckOutcome::Passed);
+    assert_eq!(result.findings[1].error_category, None);
+}
+
+#[tokio::test]
+async fn adapter_panic_is_isolated_as_internal_error() {
+    let adapter = Arc::new(PanicAdapter {
+        metadata: metadata("panicking"),
+    });
+    let engine = engine_with(adapter);
+    let plan = plan("panicking", vec![target("lab-1", json!({}))]);
+    let policy = policy_for(&plan, 1, 1, 100, 1_000);
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect("panic is isolated, run completes");
+
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Inconclusive);
+    assert_eq!(
+        result.findings[0].error_category,
+        Some(ErrorCategory::Internal)
+    );
+    assert!(result.findings[0].detail.contains("panicked"));
+    assert_eq!(
+        sink.snapshot().last().map(|event| event.kind),
+        Some(EventKind::RunCompleted)
+    );
+}
+
+#[tokio::test]
+async fn adapter_errors_are_redacted_in_results_and_events() {
+    let adapter = Arc::new(LeakyErrorAdapter {
+        metadata: metadata("leaky"),
+    });
+    let engine = engine_with(adapter);
+    let plan = plan("leaky", vec![target("lab-1", json!({}))]);
+    let policy = policy_for(&plan, 1, 1, 100, 1_000);
+    let sink = CollectingSink::new();
+
+    let result = engine
+        .run(&plan, &policy, &RunControl::new(), &sink)
+        .await
+        .expect("run completes");
+
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Inconclusive);
+    assert_eq!(
+        result.findings[0].error_category,
+        Some(ErrorCategory::Protocol)
+    );
+    assert!(result.findings[0].detail.contains("[REDACTED]"));
+
+    let result_json = serde_json::to_string(&result).expect("result serializes");
+    let events_json = serde_json::to_string(&sink.snapshot()).expect("events serialize");
+    assert!(!result_json.contains("supersecret123"));
+    assert!(!events_json.contains("supersecret123"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn repeated_runs_are_deterministic() {
+    let targets = vec![
+        target("lab-accepted", json!({ "scenario": "accepted" })),
+        target("lab-rejected", json!({ "scenario": "rejected" })),
+        target("lab-timeout", json!({ "scenario": "timeout" })),
+    ];
+    let plan = plan("simulator", targets);
+    let policy = policy_for(&plan, 3, 2, 25, 1_000);
+
+    let sink_a = CollectingSink::new();
+    let first = engine_with_simulator()
+        .run(&plan, &policy, &RunControl::new(), &sink_a)
+        .await
+        .expect("first run");
+    let sink_b = CollectingSink::new();
+    let second = engine_with_simulator()
+        .run(&plan, &policy, &RunControl::new(), &sink_b)
+        .await
+        .expect("second run");
+
+    assert_ne!(first.run_id, second.run_id);
+    assert_eq!(first.status, second.status);
+    assert_eq!(first.findings, second.findings);
+    assert_eq!(first.summary, second.summary);
+
+    let kinds = |sink: &CollectingSink| -> Vec<EventKind> {
+        sink.snapshot()
+            .into_iter()
+            .map(|event| event.kind)
+            .collect()
+    };
+    assert_eq!(kinds(&sink_a), kinds(&sink_b));
+}
