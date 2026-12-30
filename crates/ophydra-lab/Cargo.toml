@@ -17,6 +17,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
+ophydra-conformance.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "test-util"] }
 
 [lints]

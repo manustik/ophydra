@@ -1,0 +1,236 @@
+//! Contract checks between CLI JSON output and the published JSON Schemas.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use ophydra_core::errors::ErrorCategory;
+use ophydra_core::events::{AuditEvent, Component, EventKind};
+use ophydra_core::ids::{AuditRunId, TargetId};
+use ophydra_core::models::CheckOutcome;
+use ophydra_core::state::ExecutionStatus;
+use serde_json::Value;
+
+fn ophydra(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ophydra"))
+        .args(args)
+        .output()
+        .expect("ophydra binary runs")
+}
+
+fn schema(name: &str) -> Value {
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("docs")
+        .join("schema")
+        .join(format!("{name}.schema.json"));
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("cannot read schema {}: {error}", path.display()));
+    serde_json::from_str(&text).expect("schema is valid JSON")
+}
+
+fn keys(value: &Value) -> BTreeSet<String> {
+    value
+        .as_object()
+        .expect("value is an object")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn required_set(object_schema: &Value) -> BTreeSet<String> {
+    object_schema["required"]
+        .as_array()
+        .expect("required array")
+        .iter()
+        .map(|item| item.as_str().expect("required string").to_owned())
+        .collect()
+}
+
+fn property_keys(object_schema: &Value) -> BTreeSet<String> {
+    object_schema["properties"]
+        .as_object()
+        .expect("properties object")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn string_enum<'a>(schema: &'a Value, pointer: &str) -> Vec<&'a str> {
+    schema
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .unwrap_or_else(|| panic!("missing enum at {pointer}"))
+        .iter()
+        .map(|item| item.as_str().expect("enum string"))
+        .collect()
+}
+
+fn one_of_string_enum<'a>(schema: &'a Value, pointer: &str) -> Vec<&'a str> {
+    let branches = schema
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .unwrap_or_else(|| panic!("missing oneOf at {pointer}"));
+    branches
+        .iter()
+        .filter_map(|branch| branch.get("enum").and_then(Value::as_array))
+        .flatten()
+        .map(|item| item.as_str().expect("enum string"))
+        .collect()
+}
+
+#[test]
+fn audit_result_schema_matches_demo_json() {
+    let schema = schema("audit-result");
+    assert_eq!(required_set(&schema), property_keys(&schema));
+
+    let output = ophydra(&["--format", "json", "demo"]);
+    assert!(output.status.success());
+    let result: Value = serde_json::from_slice(&output.stdout).expect("demo stdout is valid JSON");
+
+    assert_eq!(keys(&result), required_set(&schema));
+    assert!(keys(&result).is_subset(&property_keys(&schema)));
+
+    let status_enum = string_enum(&schema, "/properties/status/enum");
+    assert!(status_enum.contains(&result["status"].as_str().expect("status string")));
+
+    let finding_schema = &schema["$defs"]["finding"];
+    assert_eq!(required_set(finding_schema), property_keys(finding_schema));
+    let outcome_enum = string_enum(finding_schema, "/properties/outcome/enum");
+    let error_enum = one_of_string_enum(finding_schema, "/properties/error_category/oneOf");
+    for finding in result["findings"].as_array().expect("findings array") {
+        assert_eq!(keys(finding), required_set(finding_schema));
+        assert!(outcome_enum.contains(&finding["outcome"].as_str().expect("outcome string")));
+        match &finding["error_category"] {
+            Value::Null => {}
+            Value::String(category) => assert!(error_enum.contains(&category.as_str())),
+            other => panic!("unexpected error_category value: {other}"),
+        }
+    }
+
+    let summary_schema = &schema["$defs"]["summary"];
+    assert_eq!(required_set(summary_schema), property_keys(summary_schema));
+    assert_eq!(keys(&result["summary"]), required_set(summary_schema));
+}
+
+#[test]
+fn validation_report_schema_matches_valid_and_invalid_outputs() {
+    let schema = schema("validation-report");
+    assert_eq!(required_set(&schema), property_keys(&schema));
+    let issue_schema = &schema["$defs"]["issue"];
+    assert_eq!(required_set(issue_schema), property_keys(issue_schema));
+    let code_enum = string_enum(issue_schema, "/properties/code/enum");
+
+    let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("examples")
+        .join("lab.toml");
+    let output = ophydra(&[
+        "--format",
+        "json",
+        "config",
+        "validate",
+        example.to_str().expect("utf-8 path"),
+    ]);
+    assert!(output.status.success());
+    let valid: Value = serde_json::from_slice(&output.stdout).expect("valid report JSON");
+    assert_eq!(keys(&valid), required_set(&schema));
+    assert_eq!(valid["valid"], true);
+
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("denied_target.toml");
+    let output = ophydra(&[
+        "--format",
+        "json",
+        "config",
+        "validate",
+        fixture.to_str().expect("utf-8 path"),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let invalid: Value = serde_json::from_slice(&output.stdout).expect("invalid report JSON");
+    assert_eq!(keys(&invalid), required_set(&schema));
+    assert_eq!(invalid["valid"], false);
+    let issues = invalid["issues"].as_array().expect("issues array");
+    assert!(!issues.is_empty());
+    for issue in issues {
+        assert_eq!(keys(issue), required_set(issue_schema));
+        let code = issue["code"].as_str().expect("code string");
+        assert!(code_enum.contains(&code), "unknown schema code {code}");
+    }
+}
+
+#[test]
+fn build_info_schema_matches_version_json() {
+    let schema = schema("build-info");
+    assert_eq!(required_set(&schema), property_keys(&schema));
+
+    let output = ophydra(&["--format", "json", "version"]);
+    assert!(output.status.success());
+    let version: Value = serde_json::from_slice(&output.stdout).expect("version JSON");
+    assert_eq!(keys(&version), required_set(&schema));
+    assert_eq!(version["name"], schema["properties"]["name"]["const"]);
+    for field in ["version", "commit", "target", "profile"] {
+        assert!(
+            version[field]
+                .as_str()
+                .is_some_and(|value| !value.is_empty())
+        );
+    }
+}
+
+#[test]
+fn audit_event_schema_matches_serialized_events() {
+    let schema = schema("audit-event");
+    assert_eq!(required_set(&schema), property_keys(&schema));
+
+    let event = AuditEvent::new(
+        AuditRunId::generate(),
+        Component::Engine,
+        EventKind::AttemptFinished,
+        ExecutionStatus::Running,
+    )
+    .with_target(TargetId::new("lab-accepted").expect("valid target"))
+    .with_outcome(CheckOutcome::Inconclusive)
+    .with_error_category(ErrorCategory::Timeout)
+    .with_metadata([("detail", "attempt exceeded timeout")]);
+    let serialized = serde_json::to_value(&event).expect("event serializes");
+    assert_eq!(keys(&serialized), required_set(&schema));
+
+    let kinds = string_enum(&schema, "/properties/kind/enum");
+    for expected in [
+        "validation_started",
+        "validation_passed",
+        "validation_failed",
+        "attempt_started",
+        "attempt_finished",
+        "run_completed",
+        "run_cancelled",
+        "run_timed_out",
+    ] {
+        assert!(kinds.contains(&expected), "missing event kind {expected}");
+    }
+    let components = string_enum(&schema, "/properties/component/enum");
+    for expected in ["engine", "policy", "adapter", "cli"] {
+        assert!(components.contains(&expected));
+    }
+    let categories = one_of_string_enum(&schema, "/properties/error_category/oneOf");
+    for category in [
+        "configuration",
+        "policy_denied",
+        "budget_exhausted",
+        "timeout",
+        "unavailable",
+        "protocol",
+        "cancelled",
+        "internal",
+    ] {
+        assert!(
+            categories.contains(&category),
+            "missing category {category}"
+        );
+    }
+}

@@ -82,8 +82,24 @@ pub enum Command {
         command: ConfigCommand,
     },
 
+    /// Validate and execute a laboratory configuration through the engine.
+    Run {
+        /// Path to the TOML configuration file.
+        file: PathBuf,
+    },
+
     /// Execute the built-in deterministic simulation and show its results.
     Demo,
+
+    /// Generate shell completions to stdout.
+    Completions {
+        /// Shell to generate completions for.
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+
+    /// Generate a man page (roff) to stdout.
+    Man,
 }
 
 /// Configuration subcommands.

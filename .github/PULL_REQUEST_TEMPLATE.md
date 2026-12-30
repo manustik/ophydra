@@ -22,6 +22,7 @@
 - [ ] `cargo build --workspace --locked`
 - [ ] `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`
 - [ ] `cargo deny check` (when dependencies or `deny.toml` change)
+- [ ] `cargo bench -p ophydra-core --locked` / fuzz targets (when hot paths, parsers or sanitizers change)
 
 ## Checklist
 
@@ -29,6 +30,8 @@
 - [ ] Commits are signed off under the DCO (`git commit -s`).
 - [ ] Tests added or updated for the change.
 - [ ] Docs updated when behaviour, CLI, policy, adapter contract or JSON output changed.
+- [ ] `docs/json-output.md` and `docs/schema/*.schema.json` updated when JSON output or events changed.
+- [ ] Adapter changes pass the `ophydra-conformance` suite with valid, pending and invalid samples.
 - [ ] `CHANGELOG.md` updated under `Unreleased` when the change is user-facing.
 - [ ] No real credentials, network targets, personal data or `unsafe` code were introduced.
 - [ ] Security-sensitive changes (policy, redaction, classification, execution, CI, dependencies) were considered against `docs/threat-model.md`.

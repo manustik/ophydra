@@ -1,0 +1,68 @@
+//! Shared configuration loading and validation for `config validate` and `run`.
+
+use std::fs;
+use std::path::Path;
+
+use anyhow::Context;
+use ophydra_core::config::{AuditConfig, CompiledConfig, ConfigIssue};
+use ophydra_engine::AdapterRegistry;
+
+/// Reads a TOML configuration file and validates it without executing anything.
+///
+/// Operational errors (unreadable file) are returned as `Err`; invalid
+/// configuration is returned as `Ok(Err(issues))`.
+pub(crate) fn load_config_file(
+    path: &Path,
+    registry: &AdapterRegistry,
+) -> anyhow::Result<Result<CompiledConfig, Vec<ConfigIssue>>> {
+    let text = fs::read_to_string(path)
+        .with_context(|| format!("cannot read configuration file `{}`", path.display()))?;
+    Ok(validate_text(&text, registry))
+}
+
+/// Validates TOML text: syntax, strict schema, semantic compilation, policy
+/// authorization and adapter option validation.
+pub(crate) fn validate_text(
+    text: &str,
+    registry: &AdapterRegistry,
+) -> Result<CompiledConfig, Vec<ConfigIssue>> {
+    let table: toml::Table = match toml::from_str(text) {
+        Ok(table) => table,
+        Err(error) => {
+            return Err(vec![ConfigIssue::new("toml_syntax", "", error.to_string())]);
+        }
+    };
+    let config: AuditConfig = match table.try_into() {
+        Ok(config) => config,
+        Err(error) => {
+            return Err(vec![ConfigIssue::new("schema", "", error.to_string())]);
+        }
+    };
+    let compiled = config.compile()?;
+
+    let mut issues = Vec::new();
+    match registry.get(&compiled.plan.adapter) {
+        None => issues.push(ConfigIssue::new(
+            "unknown_adapter",
+            "adapter",
+            format!("adapter `{}` is not registered", compiled.plan.adapter),
+        )),
+        Some(adapter) => {
+            for (index, target) in compiled.plan.targets.iter().enumerate() {
+                if let Err(error) = adapter.validate_config(&target.options) {
+                    issues.push(ConfigIssue::new(
+                        "adapter_options",
+                        format!("targets[{index}].options"),
+                        error.to_string(),
+                    ));
+                }
+            }
+        }
+    }
+
+    if issues.is_empty() {
+        Ok(compiled)
+    } else {
+        Err(issues)
+    }
+}

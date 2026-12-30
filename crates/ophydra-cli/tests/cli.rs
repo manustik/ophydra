@@ -56,7 +56,16 @@ fn help_lists_commands_and_safety_boundaries() {
     let output = run(&["--help"]);
     assert!(output.status.success());
     let text = stdout(&output);
-    for expected in ["version", "config", "demo", "simulation-only", "Exit codes"] {
+    for expected in [
+        "version",
+        "config",
+        "run",
+        "demo",
+        "completions",
+        "man",
+        "simulation-only",
+        "Exit codes",
+    ] {
         assert!(
             text.contains(expected),
             "help should mention {expected}:\n{text}"
@@ -187,6 +196,104 @@ fn config_validate_missing_file_is_an_operational_error() {
     );
     assert!(stderr(&output).contains("error:"));
     assert!(stderr(&output).contains("does-not-exist.toml"));
+}
+
+#[test]
+fn run_executes_the_example_configuration() {
+    let path = example_config();
+    let path_text = path.to_str().expect("utf-8 path");
+
+    let human = run(&["run", path_text]);
+    assert!(human.status.success(), "stderr: {}", stderr(&human));
+    let text = stdout(&human);
+    assert!(!text.contains("Ophydra simulation demo"));
+    assert!(text.contains("status: completed"));
+    assert!(text.contains("lab-accepted"));
+    assert!(text.contains("lab-invalid-config"));
+    assert!(
+        text.contains(
+            "summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0"
+        ),
+        "unexpected run summary:\n{text}"
+    );
+
+    let output = run(&["--format", "json", "run", path_text]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let raw = stdout(&output);
+    assert!(!raw.contains("fixture-value-not-a-credential"));
+    let value: Value = serde_json::from_str(&raw).expect("run stdout is JSON");
+    assert_eq!(value["adapter"], "simulator");
+    assert_eq!(value["status"], "completed");
+    assert_eq!(value["findings"].as_array().expect("findings").len(), 7);
+    assert_eq!(value["summary"]["total"], 7);
+    assert_eq!(value["summary"]["passed"], 1);
+    assert_eq!(value["summary"]["failed"], 1);
+    assert_eq!(value["summary"]["inconclusive"], 4);
+    assert_eq!(value["summary"]["skipped"], 1);
+}
+
+#[test]
+fn run_rejects_invalid_configuration_with_exit_code_one() {
+    let path = fixture("denied_target.toml");
+    let output = run(&[
+        "--format",
+        "json",
+        "run",
+        path.to_str().expect("utf-8 path"),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    let first = &value["issues"][0];
+    assert_eq!(first["code"], "target_not_allowed");
+}
+
+#[test]
+fn run_missing_file_is_an_operational_error() {
+    let path = fixture("does-not-exist.toml");
+    let output = run(&["run", path.to_str().expect("utf-8 path")]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stdout(&output).is_empty());
+    assert!(stderr(&output).contains("error:"));
+}
+
+#[test]
+fn run_is_reproducible_except_for_the_run_id() {
+    let path = example_config();
+    let path_text = path.to_str().expect("utf-8 path");
+    let first = run_json(&["--format", "json", "run", path_text]);
+    let second = run_json(&["--format", "json", "run", path_text]);
+    assert_ne!(first["run_id"], second["run_id"]);
+    assert_eq!(first["status"], second["status"]);
+    assert_eq!(first["findings"], second["findings"]);
+    assert_eq!(first["summary"], second["summary"]);
+}
+
+#[test]
+fn shell_completions_are_generated_for_supported_shells() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let output = run(&["completions", shell]);
+        assert!(output.status.success(), "{shell}: {}", stderr(&output));
+        let text = stdout(&output);
+        assert!(!text.is_empty(), "{shell} completion is empty");
+        assert!(
+            text.contains("ophydra"),
+            "{shell} completion lacks binary name"
+        );
+        assert!(
+            text.contains("completions"),
+            "{shell} completion lacks subcommands"
+        );
+    }
+}
+
+#[test]
+fn man_page_is_generated() {
+    let output = run(&["man"]);
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains(".TH ophydra"), "missing roff title:\n{text}");
+    assert!(text.contains("run"), "missing run subcommand in man page");
 }
 
 #[test]

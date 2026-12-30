@@ -4,11 +4,13 @@ members = [
     "crates/ophydra-core",
     "crates/ophydra-engine",
     "crates/ophydra-lab",
+    "crates/ophydra-conformance",
     "crates/ophydra-cli",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -34,10 +36,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 ophydra-core = { path = "crates/ophydra-core" }
 ophydra-engine = { path = "crates/ophydra-engine" }
 ophydra-lab = { path = "crates/ophydra-lab" }
+ophydra-conformance = { path = "crates/ophydra-conformance" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
+missing_docs = "warn"
 
 [workspace.lints.clippy]
 todo = "warn"

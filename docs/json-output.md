@@ -8,12 +8,14 @@ values are serialized as `null`.
 
 - `--format json` writes exactly one JSON document to **stdout**.
 - Logs and errors go to **stderr**; `--log-level` never changes stdout.
-- Exit codes: `0` success / valid configuration, `1` invalid configuration
-  (`config validate`), `2` operational or runtime failure (also used by
-  argument-parser errors).
+- Exit codes: `0` success / valid configuration / completed run (even when
+  findings are failed or inconclusive), `1` invalid configuration
+  (`config validate` and `run`), `2` operational or runtime failure (also used
+  by argument-parser errors).
 - Adding new optional fields or new enum values in a backwards-compatible way
   is a minor change. Renaming/removing fields or changing enum spelling is a
-  breaking change that must update this document and the contract tests.
+  breaking change that must update this document, the machine-readable schemas
+  and the contract tests.
 
 ## `ophydra --format json version`
 
@@ -91,9 +93,11 @@ Issue codes:
 Operational failures (for example unreadable file) exit with code `2`, write
 `error: ...` to stderr and nothing to stdout.
 
-## `ophydra --format json demo`
+## `ophydra --format json demo` and `ophydra --format json run <FILE>`
 
-Returns an `AuditResult`:
+Both return an `AuditResult`. `run` uses the validated plan and policy from
+the configuration file. If the configuration is invalid, `run` instead prints
+the `ValidationReport` from `config validate` and exits with code `1`:
 
 ```json
 {
@@ -119,11 +123,14 @@ Returns an `AuditResult`:
 }
 ```
 
+The example above is abbreviated for readability (the real `findings` array
+has one entry per target).
+
 | Field | Type | Notes |
 |---|---|---|
 | `run_id` | string (UUID) | Random per run; the only field that differs between identical runs. |
 | `adapter` | string | Adapter id (`simulator`). |
-| `status` | string | `created`, `validating`, `running`, `completed`, `cancelled`, `timed_out`, `failed`. Demo results are terminal (`completed`, `cancelled` or `timed_out`). |
+| `status` | string | `created`, `validating`, `running`, `completed`, `cancelled`, `timed_out`, `failed`. Results returned by `demo` and `run` are terminal (`completed`, `cancelled` or `timed_out`). |
 | `findings` | array | One entry per target, in plan order. |
 | `findings[].target` | string | Target id. |
 | `findings[].outcome` | string | `passed`, `failed`, `inconclusive`, `skipped`, `not_applicable`. |
@@ -182,3 +189,19 @@ Event order: `validation_started`, then `validation_passed` (or
 `validation_failed` and stop); `attempt_started` in launch order;
 `attempt_finished` in target order; one terminal run event
 (`run_completed`, `run_cancelled` or `run_timed_out`).
+
+## Machine-readable schemas
+
+The contract is also published as JSON Schema (Draft 2020-12) files:
+
+| Output | Schema |
+|---|---|
+| `AuditResult` (`demo`, `run`) | [`schema/audit-result.schema.json`](schema/audit-result.schema.json) |
+| `ValidationReport` (`config validate`, invalid `run`) | [`schema/validation-report.schema.json`](schema/validation-report.schema.json) |
+| `BuildInfo` (`version`) | [`schema/build-info.schema.json`](schema/build-info.schema.json) |
+| `AuditEvent` (debug logs) | [`schema/audit-event.schema.json`](schema/audit-event.schema.json) |
+
+Schemas are versioned in their `$id` (`urn:ophydra:schema:<name>:1`).
+`crates/ophydra-cli/tests/schema.rs` compares live CLI output and serialized
+events against these files; any schema change must be paired with a contract
+test update and a compatible change to this document.
