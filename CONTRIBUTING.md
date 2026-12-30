@@ -133,7 +133,7 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
    resolved review conversations, linear history (squash or rebase only), no
    force pushes and no branch deletion. Head branches are deleted on merge.
 6. **Sensitive paths:** pull requests touching `.github/**`, `crates/**`,
-   `fuzz/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+   `fuzz/**`, `scripts/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
    `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
    `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
    `docs/schema/**`, `docs/threat-model.md` or `docs/decisions/**` make
@@ -145,6 +145,23 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
    checks and guard rules.
 8. Only the maintainer merges to `main` and creates releases/tags from a
    reviewed `main`. No workflow publishes packages or has registry tokens.
+
+## Releases
+
+1. Bump `[workspace.package].version` in `Cargo.toml` (and `Cargo.lock`), move
+   `CHANGELOG.md` entries from `Unreleased` into the new version section, and
+   merge the change through a reviewed pull request.
+2. Create and push an annotated tag `vX.Y.Z` from the reviewed `main` commit.
+   Protected `v*` tags must never be moved or deleted.
+3. `.github/workflows/release.yml` builds Linux x86_64/aarch64 static musl,
+   Windows x86_64 and macOS x86_64/aarch64 archives, packages them with
+   `scripts/package_release.py`, attests build provenance, smoke-tests the
+   static Linux binary across Ubuntu/Debian/Fedora/Kali/Alpine containers and
+   publishes the archives plus `SHA256SUMS` to the GitHub Release.
+4. Redact or never include secrets in release notes. crates.io publication is
+   not automated: it requires explicit maintainer approval, Trusted Publishing
+   configuration and registration of any credential in the sensitive-data
+   registry.
 
 ## License
 

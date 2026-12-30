@@ -115,6 +115,29 @@ runtime failure.
 The JSON contract is documented in [`docs/json-output.md`](docs/json-output.md)
 with machine-readable schemas in [`docs/schema/`](docs/schema/audit-result.schema.json).
 
+## Releases and distribution
+
+Tagged releases (`v*`) are built from the tagged commit by
+`.github/workflows/release.yml` and attached to the GitHub Release:
+
+| Platform | Target | Archive |
+|---|---|---|
+| Linux x86_64 | `x86_64-unknown-linux-musl` (static) | `ophydra-<version>-x86_64-unknown-linux-musl.tar.gz` |
+| Linux aarch64 | `aarch64-unknown-linux-musl` (static) | `ophydra-<version>-aarch64-unknown-linux-musl.tar.gz` |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | `ophydra-<version>-x86_64-pc-windows-msvc.zip` |
+| macOS Intel | `x86_64-apple-darwin` | `ophydra-<version>-x86_64-apple-darwin.tar.gz` |
+| macOS Apple Silicon | `aarch64-apple-darwin` | `ophydra-<version>-aarch64-apple-darwin.tar.gz` |
+
+- Each archive contains the binary, `LICENSE`, `README.md` and `CHANGELOG.md`.
+- Releases include `SHA256SUMS`; verify with `sha256sum -c SHA256SUMS`.
+- Every archive has a GitHub build provenance attestation:
+  `gh attestation verify <archive> --repo manustik/ophydra`.
+- The Linux x86_64 static musl binary is smoke-tested in CI inside Ubuntu
+  22.04/24.04, Debian 12, Fedora, Kali Rolling and Alpine containers; there is
+  one portable binary per architecture instead of per-distribution builds.
+- `.deb`/`.rpm` packages and crates.io publication are future work requiring
+  maintainer approval (see `docs/roadmap.md`).
+
 ## Configuration
 
 `examples/lab.toml` declares the simulator adapter, a laboratory policy with an
@@ -128,7 +151,8 @@ full schema and validation order.
 ```text
 ophydra/
 ├── Cargo.toml / Cargo.lock / rust-toolchain.toml / rustfmt.toml / deny.toml
-├── .github/workflows/ci.yml
+├── .github/workflows/           ci, dependency-review, security-guard, scorecard, release
+├── scripts/package_release.py   release archive + SHA-256 packager
 ├── LICENSE                      Apache-2.0
 ├── README.md / CONTRIBUTING.md / SECURITY.md
 ├── docs/
@@ -184,9 +208,14 @@ Apache-2.0 licensing rationale (ADR 0002).
 - Commits are signed off under the DCO (`git commit -s`); issues use forms and
   blank issues are disabled; pull requests follow the repository template.
 - `security-guard` runs from the protected default branch after CI on a pull
-  request. It fails for changes to source, tests, fuzz targets, examples, CI,
-  dependencies, security, schemas, contracts or release files until the
-  maintainer reviews them and adds the `security-approved` label.
+  request. It fails for changes to source, tests, fuzz targets, release
+  scripts, examples, CI, dependencies, security, schemas, contracts or release
+  files until the maintainer reviews them and adds the `security-approved`
+  label.
+- The release workflow runs only for `v*` tags (or a manual build-only
+  dispatch); only its `publish` job has `contents: write`, scoped to uploading
+  archives and checksums to the GitHub Release. There are no registry tokens in
+  CI.
 - Secret scanning with push protection, Dependabot alerts and security updates,
   private vulnerability reporting, read-only default workflow permissions and
   SHA pinning enforcement for GitHub Actions are enabled. See

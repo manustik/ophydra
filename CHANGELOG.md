@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+Release engineering: downloadable, verifiable binaries published from tags.
+
+### Added
+
+- `.github/workflows/release.yml`: on `v*` tag push (and manual dispatch for a
+  build-only dry run) builds, packages, attests and publishes prebuilt
+  binaries for Linux x86_64/aarch64 (static musl, cross-built with
+  `cargo-zigbuild`), Windows x86_64 (MSVC) and macOS x86_64/aarch64. Archives
+  contain the binary, LICENSE, README and CHANGELOG. A `publish` job (tags
+  only) aggregates `SHA256SUMS`, verifies them with `sha256sum -c` and
+  uploads the archives plus checksums to the GitHub Release.
+- Build provenance attestations for every archive via
+  `actions/attest-build-provenance` (verifiable with
+  `gh attestation verify <archive> --repo manustik/ophydra`).
+- `smoke-linux` job: asserts the Linux x86_64 binary is statically linked and
+  executes `version`, `demo` and `run examples/lab.toml` inside Ubuntu 22.04,
+  Ubuntu 24.04, Debian 12, Fedora, Kali Rolling and Alpine containers.
+- `scripts/package_release.py`: cross-platform archive/checksum packager used
+  by the release workflow.
+- `scripts/**` added to the sensitive paths guarded by `security-guard` and
+  documented in `SECURITY.md`/`CONTRIBUTING.md`.
+- ADR 0008 records the release distribution decision (static musl per
+  architecture, attestations, container smoke tests, no registry publishing).
+
+### Changed
+
+- Workspace version bumped to `0.2.1`.
+- Documentation: README distribution section, architecture release packaging
+  notes, roadmap updated (binary distribution delivered; crates.io
+  publication remains pending maintainer approval).
+
 ## [0.2.0] - 2026-12-30
 
 Hardening release: execution of validated configurations, adapter conformance
@@ -99,6 +132,7 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/manustik/ophydra/releases/tag/v0.2.1
 [0.2.0]: https://github.com/manustik/ophydra/releases/tag/v0.2.0
 [0.1.0]: https://github.com/manustik/ophydra/releases/tag/v0.1.0
