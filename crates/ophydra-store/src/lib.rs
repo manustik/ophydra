@@ -16,7 +16,7 @@ use jiff::Timestamp;
 use ophydra_core::ids::{AdapterId, AuditRunId};
 use ophydra_core::models::{AuditResult, ResultSummary};
 use ophydra_core::state::ExecutionStatus;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 /// Schema version understood by this crate.
@@ -346,12 +346,27 @@ fn apply_migrations(conn: &mut Connection) -> Result<(), StoreError> {
             supported: SCHEMA_VERSION,
         });
     }
-    if current < 1 {
-        let transaction = conn.transaction()?;
+    if current >= SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    // Take the write lock before re-reading the version so two processes
+    // opening a brand-new database concurrently cannot both try to create it.
+    let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current_in_transaction: i64 =
+        transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let current_in_transaction = u32::try_from(current_in_transaction).unwrap_or(u32::MAX);
+    if current_in_transaction > SCHEMA_VERSION {
+        return Err(StoreError::UnsupportedSchema {
+            found: current_in_transaction,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if current_in_transaction < 1 {
         transaction.execute_batch(MIGRATION_V1)?;
         transaction.pragma_update(None, "user_version", 1)?;
-        transaction.commit()?;
     }
+    transaction.commit()?;
     Ok(())
 }
 

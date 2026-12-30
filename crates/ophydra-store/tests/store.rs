@@ -128,6 +128,30 @@ fn file_database_persists_across_reopens_and_creates_parent_directories() {
 }
 
 #[test]
+fn concurrent_opens_of_a_new_database_all_migrate_safely() {
+    let path = temp_db_path("concurrent-open");
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let path = path.clone();
+        let barrier = std::sync::Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            let store = RunStore::open(&path)?;
+            store.schema_version()
+        }));
+    }
+    for handle in handles {
+        let version = handle
+            .join()
+            .expect("thread completes")
+            .expect("concurrent open succeeds");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn future_schema_versions_fail_closed() {
     let path = temp_db_path("future-schema");
     if let Some(parent) = path.parent() {
