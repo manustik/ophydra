@@ -11,8 +11,13 @@ use ophydra_core::models::CheckOutcome;
 use ophydra_core::state::ExecutionStatus;
 use serde_json::Value;
 
+fn test_db() -> PathBuf {
+    std::env::temp_dir().join(format!("ophydra-schema-tests-{}.db", std::process::id()))
+}
+
 fn ophydra(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_ophydra"))
+        .env("OPHYDRA_DB", test_db())
         .args(args)
         .output()
         .expect("ophydra binary runs")
@@ -233,4 +238,52 @@ fn audit_event_schema_matches_serialized_events() {
             "missing category {category}"
         );
     }
+}
+
+#[test]
+fn history_schemas_match_live_output() {
+    let db = std::env::temp_dir().join(format!("ophydra-schema-history-{}.db", std::process::id()));
+    let db_text = db.to_str().expect("utf-8 path");
+    let demo = ophydra(&["--db", db_text, "--format", "json", "demo"]);
+    assert!(demo.status.success());
+    let result: Value = serde_json::from_slice(&demo.stdout).expect("demo JSON");
+    let run_id = result["run_id"].as_str().expect("run id");
+
+    let list_schema = schema("history-list");
+    assert_eq!(required_set(&list_schema), property_keys(&list_schema));
+    let summary_schema = &list_schema["$defs"]["runSummary"];
+    assert_eq!(required_set(summary_schema), property_keys(summary_schema));
+    let source_enum = string_enum(summary_schema, "/properties/source/enum");
+
+    let list_output = ophydra(&["--db", db_text, "--format", "json", "history", "list"]);
+    assert!(list_output.status.success());
+    let list: Value = serde_json::from_slice(&list_output.stdout).expect("history list JSON");
+    assert_eq!(keys(&list), required_set(&list_schema));
+    let runs = list["runs"].as_array().expect("runs array");
+    assert!(!runs.is_empty());
+    for run in runs {
+        assert_eq!(keys(run), required_set(summary_schema));
+        assert!(source_enum.contains(&run["source"].as_str().expect("source string")));
+        assert_eq!(
+            keys(&run["summary"]),
+            required_set(&list_schema["$defs"]["summary"])
+        );
+    }
+
+    let stored_schema = schema("stored-run");
+    assert_eq!(required_set(&stored_schema), property_keys(&stored_schema));
+    let show_output = ophydra(&[
+        "--db", db_text, "--format", "json", "history", "show", run_id,
+    ]);
+    assert!(show_output.status.success());
+    let stored: Value = serde_json::from_slice(&show_output.stdout).expect("stored run JSON");
+    assert_eq!(keys(&stored), required_set(&stored_schema));
+    assert!(source_enum.contains(&stored["source"].as_str().expect("source string")));
+    let result_schema = &stored_schema["$defs"]["result"];
+    assert_eq!(keys(&stored["result"]), required_set(result_schema));
+    let finding_schema = &stored_schema["$defs"]["finding"];
+    for finding in stored["result"]["findings"].as_array().expect("findings") {
+        assert_eq!(keys(finding), required_set(finding_schema));
+    }
+    let _ = std::fs::remove_file(&db);
 }

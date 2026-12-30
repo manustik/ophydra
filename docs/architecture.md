@@ -123,6 +123,27 @@ failures. `ConformanceReport` lists passed expectations and failures; the
 built-in simulator passes the suite in CI
 (`crates/ophydra-lab/tests/conformance.rs`).
 
+### `ophydra-store`
+
+Versioned SQLite persistence (`rusqlite` with bundled SQLite). `RunStore`
+applies numbered migrations tracked through `PRAGMA user_version`; opening a
+database created by a newer schema fails closed with `UnsupportedSchema`.
+Errors during decoding are reported as `InvalidStoredData`. `StoredRun`
+persists the complete `AuditResult`, metadata (`recorded_at`, `source`,
+`replayed_from`) and the validated TOML configuration snapshot used for
+replay; `RunSummary` backs history listings. Timestamps are stored as
+nanoseconds for deterministic newest-first ordering. Only synthetic
+simulation data is stored; no real credentials exist in this milestone.
+
+### `ophydra-report`
+
+Deterministic export renderers: JSON (`AuditResult` contract), CSV (one row per
+finding with quoting and formula-injection neutralization for values starting
+with `=`, `+`, `-`, `@`, tab or CR) and a self-contained HTML report (all
+dynamic values escaped, inline CSS only, restrictive CSP
+`default-src 'none'; style-src 'unsafe-inline'`, no scripts or external
+resources).
+
 ### `ophydra-cli`
 
 Binary `ophydra`, built with Clap.
@@ -132,15 +153,47 @@ Binary `ophydra`, built with Clap.
 | `ophydra --help` | Usage, options, exit codes. |
 | `ophydra version` | Human or JSON build information (version, commit, target, profile). |
 | `ophydra config validate <FILE>` | Strict TOML parse → schema → semantic compile → policy authorization → simulator option validation. No execution. Exit `0` valid, `1` invalid, `2` operational error. |
-| `ophydra run <FILE>` | Same validation as `config validate`, then executes the compiled plan through the engine and prints the `AuditResult`. Exit `0` when the run completes (even with failed/inconclusive findings), `1` invalid configuration, `2` operational or engine error. |
-| `ophydra demo` | Built-in plan with one target per scenario, budget 7 attempts / concurrency 3 / 50 ms attempt timeout / 2500 ms run timeout. Prints human table or `AuditResult` JSON. |
+| `ophydra run <FILE>` | Same validation as `config validate`, then executes the compiled plan through the engine and prints the `AuditResult`. Saved to the history database by default (`--no-save` opts out). Exit `0` when the run completes (even with failed/inconclusive findings), `1` invalid configuration, `2` operational or engine error. |
+| `ophydra demo` | Built-in plan with one target per scenario, budget 7 attempts / concurrency 3 / 50 ms attempt timeout / 2500 ms run timeout. Prints human table or `AuditResult` JSON; saved to history by default (`--no-save` opts out). |
+| `ophydra history list [--limit N]` | Lists stored runs newest first (human table or `HistoryList` JSON). |
+| `ophydra history show <RUN_ID>` | Shows a stored run (metadata plus result table, or `StoredRun` JSON including the configuration snapshot). |
+| `ophydra replay <RUN_ID>` | Re-validates the stored configuration snapshot through the same loader, policy and adapter validation, re-executes it and stores the new run with `source = replay` and `replayed_from`. |
+| `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Exports a stored result to stdout or a file. |
 | `ophydra completions <SHELL>` | Prints shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Prints the generated roff man page. |
 
-`demo` and `run` share the CLI runner: it installs Ctrl+C handling that
-cancels the engine's `RunControl`, logs structured audit events at `debug`
-level, and renders the result (human table or JSON). JSON Schemas for the
-outputs live in `docs/schema/` and are checked by contract tests.
+`demo`, `run` and `replay` share the CLI runner: it opens the history database
+before execution when persistence is requested, installs Ctrl+C handling that
+cancels the engine's `RunControl`, saves the `StoredRun`, logs structured
+audit events at `debug` level, and renders the result (human table or JSON).
+The history path resolves from `--db <PATH>`, then `OPHYDRA_DB`, then the
+platform data directory (`%LOCALAPPDATA%\ophydra\ophydra.db`,
+`~/Library/Application Support/ophydra/ophydra.db`,
+`$XDG_DATA_HOME/ophydra/ophydra.db` or
+`~/.local/share/ophydra/ophydra.db`). JSON Schemas for the outputs live in
+`docs/schema/` and are checked by contract tests.
+
+### Persistence and replay model
+
+SQLite schema version 1 (`runs` table): `run_id` primary key, `recorded_at_ns`
+integer timestamp, `adapter`, `status`, `source` (`demo`, `run`, `replay`),
+`replayed_from` foreign key to `runs(run_id)`, `config_toml` and
+`result_json`. Migrations run in a transaction; future schema versions fail
+closed. Replay never trusts the stored snapshot blindly: it is parsed,
+schema-checked, semantically compiled, authorized by the policy it contains
+and validated against the registered adapter before execution. Reports are
+rendered from the stored `AuditResult` without re-executing anything.
+
+### Phase 2 and Phase 4 design status
+
+Phase 2 and Phase 4 are documented as **Proposed** ADRs and are not
+implemented or activated: ADR 0009 (adapter contract v2 and capability
+metadata), ADR 0010 (live adapter security and authorization review gate and
+scope policy v2 design), ADR 0011 (rustls-based TLS abstraction deferred until
+a reviewed adapter needs it) and ADR 0012 (staged extensibility/plugin model:
+vetted static crates, out-of-process capability-scoped plugins, optional WASM;
+dynamic library loading rejected). There are no live adapters, network/TLS
+code or plugin loading in the current build.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit
@@ -209,7 +262,14 @@ never-started targets, `skipped`/`cancelled` on cancellation.
   tests using synthetic good/bad adapters, plus the simulator conformance
   test in `crates/ophydra-lab/tests/conformance.rs`.
 - CLI end-to-end tests driving the built binary and fixtures:
-  `crates/ophydra-cli/tests/cli.rs` (including `run`, completions and man).
+  `crates/ophydra-cli/tests/cli.rs` (including `run`, history, replay,
+  export, completions and man). Tests isolate persistence with a per-process
+  `OPHYDRA_DB` path or an explicit `--db` temporary database.
+- Persistence tests: `crates/ophydra-store/tests/store.rs` cover round trips,
+  newest-first listing, duplicate ids, parent-directory creation, future
+  schema rejection and corrupt-row handling.
+- Report tests: `crates/ophydra-report/tests/report.rs` cover JSON round trips,
+  CSV quoting/formula neutralization and HTML escaping/CSP.
 - JSON schema contract tests: `crates/ophydra-cli/tests/schema.rs` compare
   live CLI output with `docs/schema/*.schema.json`.
 - Fuzzing: `fuzz/` contains cargo-fuzz targets (`parse_config`,
@@ -217,8 +277,11 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Benchmarks: `crates/ophydra-core/benches/core_benches.rs` (Criterion) covers
   redaction, policy authorization, finding classification and state
   transitions; CI runs them.
-- MSRV: `rust-version = "1.85"` is tested in the `msrv` CI job with Rust
-  1.85.0; the canonical toolchain for formatting, Clippy and docs is 1.100.1.
+- MSRV: `rust-version = "1.89"` is tested in the `msrv` CI job with Rust
+  1.89.0; the canonical toolchain for formatting, Clippy and docs is 1.100.1.
+  The MSRV was raised from 1.85 in v0.3.0 because the patched bundled SQLite
+  (`rusqlite` 0.44 / `libsqlite3-sys` 0.41) required by `cargo-deny` advisories
+  needs Rust 1.89.
 - Coverage: `cargo llvm-cov --workspace --locked --summary-only` runs in CI as
   an informational job.
 
@@ -249,15 +312,16 @@ ADR 0008 for the rationale.
 
 | Dependency | Used by | Why |
 |---|---|---|
-| `serde`, `serde_json` | core, lab, engine tests, conformance, cli | Typed serialization, JSON results/events, strict adapter options. |
-| `thiserror` | core, lab, engine | Typed library errors. |
+| `serde`, `serde_json` | core, lab, engine tests, conformance, report, store, cli | Typed serialization, JSON results/events, strict adapter options, persisted results. |
+| `thiserror` | core, lab, engine, report, store | Typed library errors. |
 | `async-trait` | core, lab, conformance tests, engine tests | Object-safe async adapter trait. |
 | `uuid` | core | Random `AuditRunId`. |
 | `jiff` | core | UTC timestamps with serde support. |
 | `tokio`, `tokio-util` | engine, lab, conformance, cli | Async runtime, `JoinSet`, timers, `CancellationToken`. |
 | `clap` | cli | Command-line parsing. |
 | `clap_complete`, `clap_mangen` | cli | Shell completions and man page generation. |
-| `toml` | cli (and core tests) | TOML configuration parsing. |
+| `toml` | cli (and core tests) | TOML configuration parsing and demo snapshot serialization. |
+| `rusqlite` (bundled) | store | Versioned SQLite persistence with embedded SQLite, no system library. |
 | `anyhow` | cli | Application-boundary error reporting. |
 | `tracing`, `tracing-subscriber` | cli | Structured diagnostics on stderr. |
 | `proptest` (dev) | core | Property-based invariant tests. |

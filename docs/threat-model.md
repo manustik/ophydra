@@ -1,17 +1,21 @@
-# Threat model (milestone 1)
+# Threat model (simulation milestones 0.1–0.3)
 
 ## Scope and assumptions
 
-Milestone 1 is a deterministic, in-process simulation tool. It makes no network
-connections, opens no listening sockets and handles no real credentials. The
-assets worth protecting are therefore:
+Ophydra is a deterministic, in-process simulation tool. It makes no network
+connections, opens no listening sockets and handles no real credentials.
+Phase 2/4 designs (live adapters, TLS, plugins) are documents only and not
+active. The assets worth protecting are:
 
 - integrity of the policy/authorization decision;
 - confidentiality of any value that looks like a credential (including
   synthetic fixtures used to test redaction);
-- integrity and determinism of results and events;
+- integrity and determinism of results, events, stored history and reports;
 - availability of the CLI when given malformed or hostile configuration input;
-- supply-chain integrity of dependencies.
+- integrity of the local SQLite history database and replay configuration
+  snapshots;
+- safety of rendered reports (HTML/CSV) opened in other tools;
+- supply-chain integrity of dependencies (including bundled SQLite).
 
 ## Trust boundaries
 
@@ -21,6 +25,8 @@ assets worth protecting are therefore:
 | Configuration → engine | Plans/policies from callers | `ScopePolicy::authorize` returns `AuthorizedPlan`; engine requires it and re-validates adapter options. |
 | Adapter → engine | `CheckResponse`, `AdapterError` | Typed classification; error messages sanitized; adapter panic isolated as `JoinError`; attempts bounded by concurrency, per-attempt timeout and total deadline. |
 | Event/result → logs/output | Metadata, details | Centralized redaction (`SecretString`, `sanitize_text`, `sanitize_metadata`); JSON stdout kept separate from stderr logs. |
+| CLI → SQLite history | Configuration snapshots, results, run ids | Versioned migrations (`PRAGMA user_version`), fail-closed on newer schemas, foreign keys, busy timeout, typed decode errors; replay re-validates snapshots through the normal compiler/policy/adapter checks. |
+| Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
 ## Threats and mitigations
@@ -96,6 +102,29 @@ assets worth protecting are therefore:
   construction). CLI tests exercise syntax errors, schema violations, unknown
   values and missing files.
 
+### Persistence, replay and report injection
+
+- **Threat:** a tampered or corrupted history database injects a malicious
+  configuration snapshot or malicious text into reports; a replayed snapshot
+  bypasses policy; reports execute script or spreadsheet formulas when opened.
+- **Mitigation:** SQLite schema is versioned and future versions fail closed;
+  decoding errors are reported instead of guessed. `replay` never trusts the
+  snapshot blindly: it re-parses TOML, checks strict schema and semantics,
+  re-authorizes through `ScopePolicy` (including allowlist and attempt budget)
+  and validates adapter options before execution. HTML reports escape every
+  dynamic value (`& < > " '`) and embed `default-src 'none'; style-src
+  'unsafe-inline'` with no scripts or external URLs. CSV fields are quoted and
+  values starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'`.
+  Unit and CLI tests cover corruption, unknown schemas, missing runs,
+  replay linking and injection strings.
+- **Residual risk:** the SQLite file is stored locally with operating-system
+  default file permissions under the user's data directory or the path given
+  with `--db`. The database contains only synthetic simulation data and
+  validated non-secret configuration; no real credentials are stored. A local
+  attacker who can write the database can already modify the user's files and
+  binary, which is outside the threat model. HTML reports are self-contained
+  but should still be opened in a current browser.
+
 ### Supply chain
 
 - **Threat:** vulnerable or incompatible dependency.
@@ -104,7 +133,7 @@ assets worth protecting are therefore:
   `cargo deny check` (advisories, license allowlist, banned wildcards, source
   restrictions) in CI.
 
-## Explicit non-goals for milestone 1
+## Explicit non-goals for the simulation milestones
 
 - Preventing misuse of future live auditing features; those are gated behind
   a separate security and authorization review.
@@ -116,5 +145,12 @@ assets worth protecting are therefore:
 ## Future review triggers
 
 A new threat-model review is required before: adding any network/TLS code,
-accepting credential material, adding persistence, exposing an API/dashboard,
-supporting dynamic plugins, or changing `ExecutionMode`.
+accepting credential material, exposing an API/dashboard, supporting dynamic
+plugins, or changing `ExecutionMode`. The proposed gates in ADR 0010 (live
+adapters and scope policy v2), ADR 0011 (TLS abstraction) and ADR 0012
+(plugin/extensibility model) are not active; accepting any of them requires an
+explicit maintainer decision and an updated threat model.
+
+Persistence was added in v0.3.0 with the controls above (synthetic data only,
+versioned schema, re-validated replay, escaped reports); it does not by itself
+authorize storing real credentials, which remains out of scope.

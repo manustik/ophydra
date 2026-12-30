@@ -10,8 +10,8 @@ values are serialized as `null`.
 - Logs and errors go to **stderr**; `--log-level` never changes stdout.
 - Exit codes: `0` success / valid configuration / completed run (even when
   findings are failed or inconclusive), `1` invalid configuration
-  (`config validate` and `run`), `2` operational or runtime failure (also used
-  by argument-parser errors).
+  (`config validate` and `run`), `2` operational or runtime failure (including
+  history/export/replay errors and argument-parser errors).
 - Adding new optional fields or new enum values in a backwards-compatible way
   is a minor change. Renaming/removing fields or changing enum spelling is a
   breaking change that must update this document, the machine-readable schemas
@@ -152,6 +152,89 @@ Cancellation and deadline handling:
   `timeout`.
 - Target never started due to the run deadline → `skipped` / `timeout`.
 
+## `ophydra --format json history list`
+
+Returns a `HistoryList` with stored runs newest first:
+
+```json
+{
+  "runs": [
+    {
+      "run_id": "82347d76-0793-4b8e-acea-912c0525cd44",
+      "recorded_at": "2026-12-30T12:34:56.123456789Z",
+      "adapter": "simulator",
+      "status": "completed",
+      "source": "run",
+      "replayed_from": null,
+      "summary": {
+        "total": 7,
+        "passed": 1,
+        "failed": 1,
+        "inconclusive": 4,
+        "skipped": 1,
+        "not_applicable": 0
+      }
+    }
+  ]
+}
+```
+
+`source` is one of `demo`, `run` or `replay`; `replayed_from` is the original
+run id (UUID) or `null`; `recorded_at` is UTC RFC 3339. `--limit N` bounds
+the list (default 20; `0` is rejected as an operational error).
+
+## `ophydra --format json history show <RUN_ID>`
+
+Returns a `StoredRun`:
+
+```json
+{
+  "run_id": "82347d76-0793-4b8e-acea-912c0525cd44",
+  "recorded_at": "2026-12-30T12:34:56.123456789Z",
+  "adapter": "simulator",
+  "status": "completed",
+  "source": "run",
+  "replayed_from": null,
+  "config_toml": "version = 1\nadapter = \"simulator\"\n...",
+  "result": { "...": "AuditResult as documented above" }
+}
+```
+
+`config_toml` is the validated configuration snapshot used to execute (and
+replay) the run. It is stored locally in the SQLite history database and
+contains only simulation configuration and synthetic target options; no real
+credentials exist in this milestone.
+
+## `ophydra export <RUN_ID> --report <json|csv|html>`
+
+`export` writes the selected report format to stdout, or to `--output <PATH>`.
+It does not use the global `--format` option (the report format is selected
+with `--report`):
+
+- `json`: the stored `AuditResult`, identical to the contract above.
+- `csv`: header
+  `run_id,adapter,status,target,outcome,error_category,detail` followed by one
+  row per finding. Fields containing commas, quotes or newlines are quoted
+  with doubled quotes; values starting with `=`, `+`, `-`, `@`, tab or CR are
+  prefixed with `'` to mitigate spreadsheet formula injection.
+- `html`: a self-contained HTML document with inline CSS only, a restrictive
+  Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'`) and
+  all dynamic values HTML-escaped. No scripts or external resources are
+  referenced.
+
+## Persistence and error handling
+
+- Runs from `run`, `demo` and `replay` are stored in SQLite by default; use
+  `--no-save` to skip persistence. The database path resolves from `--db`, then
+  `OPHYDRA_DB`, then the platform data directory.
+- `history list`, `history show`, `replay` and `export` return exit code `2`
+  and an `error:` message on stderr for an invalid run id, a run that is not
+  found, an unreadable/corrupt database, an unsupported future schema version,
+  or a stored configuration snapshot that no longer validates.
+- `replay` re-validates the stored snapshot through the full configuration
+  compiler, policy authorization and adapter option validation before
+  executing it again.
+
 ## Audit events (`--log-level debug` or `trace`, stderr)
 
 At `debug` level the CLI emits one tracing line per event whose `event` field
@@ -200,6 +283,8 @@ The contract is also published as JSON Schema (Draft 2020-12) files:
 | `ValidationReport` (`config validate`, invalid `run`) | [`schema/validation-report.schema.json`](schema/validation-report.schema.json) |
 | `BuildInfo` (`version`) | [`schema/build-info.schema.json`](schema/build-info.schema.json) |
 | `AuditEvent` (debug logs) | [`schema/audit-event.schema.json`](schema/audit-event.schema.json) |
+| `HistoryList` (`history list`) | [`schema/history-list.schema.json`](schema/history-list.schema.json) |
+| `StoredRun` (`history show`) | [`schema/stored-run.schema.json`](schema/stored-run.schema.json) |
 
 Schemas are versioned in their `$id` (`urn:ophydra:schema:<name>:1`).
 `crates/ophydra-cli/tests/schema.rs` compares live CLI output and serialized

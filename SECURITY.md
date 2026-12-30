@@ -4,8 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.2.x (hardening, simulation-only) | Yes |
-| 0.1.x | Best effort; upgrade recommended |
+| 0.3.x (persistence and reporting, simulation-only) | Yes |
+| 0.2.x | Best effort; upgrade recommended |
+| 0.1.x | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -47,6 +48,10 @@ network access and handles no real credentials. In scope:
   adapter responses escaping engine isolation (bounded concurrency, per-attempt
   timeout, total deadline, cancellation);
 - vulnerabilities in CLI parsing, configuration validation or output formatting;
+- persistence and reporting: schema migration/version bypass, corrupt database
+  handling, replay executing a tampered or unauthorized stored configuration,
+  leakage of secrets into SQLite/config snapshots, HTML/script injection or CSV
+  formula injection in exported reports;
 - vulnerabilities in repository automation, CI workflows, dependency handling or
   published package contents.
 
@@ -127,6 +132,15 @@ Out of scope:
   label. External contributors cannot add labels. After adding the label, the
   maintainer re-runs the Security guard workflow (`gh run rerun <run-id>`) to
   publish the passing check.
+- Persistence notes (v0.3.0): the SQLite history database stores only
+  synthetic simulation results and validated configuration snapshots; no real
+  credentials exist in this milestone. Schema migrations are versioned and
+  future versions fail closed. `replay` re-validates stored snapshots through
+  the full compiler, policy authorization and adapter option validation.
+  HTML reports escape all dynamic values and use a restrictive CSP; CSV
+  neutralizes formula-leading values. The proposed Phase 2/4 ADRs (0009–0012)
+  are design documents only and do not enable live adapters, network/TLS code
+  or plugin loading.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

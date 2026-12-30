@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Phase 3 — Persistence and reporting (simulation-only), plus design proposals
+for Phases 2 and 4. No live adapters, network code, TLS or dynamic plugin
+loading are activated.
+
+### Added
+
+- **`ophydra-store`**: versioned SQLite history using numbered migrations
+  tracked with `PRAGMA user_version`; opening a database created by a newer
+  schema fails closed (`UnsupportedSchema`). Stores complete `AuditResult`
+  documents, run metadata (`recorded_at`, `source`, `replayed_from`) and the
+  validated TOML configuration snapshot needed to replay a run. Uses bundled
+  SQLite (`rusqlite` `bundled`), foreign keys, a busy timeout and automatic
+  parent-directory creation. Stores synthetic lab data only.
+- **`ophydra-report`**: JSON, CSV and self-contained HTML report renderers.
+  HTML escapes every dynamic value and embeds a restrictive CSP
+  (`default-src 'none'; style-src 'unsafe-inline'`) with no scripts or external
+  resources. CSV quotes fields and prefixes formula-leading values (`=`, `+`,
+  `-`, `@`, tab, CR) to mitigate CSV formula injection.
+- **CLI persistence commands**:
+  - `run` and `demo` save runs to the history database by default; `--db
+    <PATH>` / `OPHYDRA_DB` override the default platform data directory
+    (`%LOCALAPPDATA%\ophydra\ophydra.db`, `~/Library/Application
+    Support/ophydra/ophydra.db`, `$XDG_DATA_HOME/ophydra/ophydra.db` or
+    `~/.local/share/ophydra/ophydra.db`). `--no-save` opts out.
+  - `ophydra history list [--limit N]` and `ophydra history show <RUN_ID>`
+    (human or JSON).
+  - `ophydra replay <RUN_ID>` re-validates the stored configuration snapshot
+    and re-executes it, storing a new run with `source = replay` and
+    `replayed_from`.
+  - `ophydra export <RUN_ID> --report json|csv|html [--output PATH]`.
+- JSON Schemas `docs/schema/history-list.schema.json` and
+  `docs/schema/stored-run.schema.json` with contract tests against live CLI
+  output.
+- Core: `AuditResult`, `AuditFinding` and `ResultSummary` now implement
+  `Deserialize`; `AuditRunId` implements `FromStr`.
+- **Phase 2 design proposals** (docs only, status Proposed, not implemented):
+  - ADR 0009: adapter contract v2 and capability metadata.
+  - ADR 0010: live adapter security and authorization review gate (including
+    scope policy v2 design).
+  - ADR 0011: TLS abstraction design (rustls, deferred until a reviewed
+    adapter requires it).
+- **Phase 4 design proposal** (docs only, not active):
+  - ADR 0012: extensibility and plugin security model (staged: statically
+    linked vetted crates, out-of-process capability-scoped plugins, optional
+    WASM for deterministic logic; no dynamic library loading).
+
+### Changed
+
+- Workspace version bumped to `0.3.0`; new crates `ophydra-store` and
+  `ophydra-report`; dependency added: `rusqlite` 0.44 with bundled SQLite
+  (`libsqlite3-sys` 0.41).
+- Declared MSRV raised from Rust 1.85 to **1.89** because the patched bundled
+  SQLite required to clear the `cargo-deny` advisory (CVE-2026-119375) needs
+  Rust 1.89; the `msrv` CI job now tests 1.89.0. Canonical toolchain remains
+  1.100.1.
+- Documentation updated: README, architecture, JSON output contract, threat
+  model, roadmap, SECURITY, CONTRIBUTING and PR template.
+
 ## [0.2.1] - 2026-12-30
 
 Release engineering: downloadable, verifiable binaries published from tags.
@@ -133,7 +193,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/manustik/ophydra/releases/tag/v0.3.0
 [0.2.1]: https://github.com/manustik/ophydra/releases/tag/v0.2.1
 [0.2.0]: https://github.com/manustik/ophydra/releases/tag/v0.2.0
 [0.1.0]: https://github.com/manustik/ophydra/releases/tag/v0.1.0

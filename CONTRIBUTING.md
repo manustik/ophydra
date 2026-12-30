@@ -37,7 +37,7 @@ GitHub Security Advisories, never as public issues or pull requests.
 ## Development setup
 
 - Rust `1.100.1` (pinned in `rust-toolchain.toml`) with `rustfmt` and `clippy`.
-  This is the canonical CI toolchain; the crate declares `rust-version = 1.85`,
+  This is the canonical CI toolchain; the crate declares `rust-version = 1.89`,
   but formatting, Clippy and rustdoc gates are evaluated with `1.100.1`.
 - On Windows machines that only have the GNU host toolchain, run
   `rustup override set stable-x86_64-pc-windows-gnu` once in the repository.
@@ -65,7 +65,7 @@ cargo bench -p ophydra-core --locked
 ```
 
 CI runs the first five on Ubuntu and Windows (canonical Rust `1.100.1`), plus
-separate jobs for the declared MSRV (`cargo +1.85.0 test --workspace --locked`),
+separate jobs for the declared MSRV (`cargo +1.89.0 test --workspace --locked`),
 `cargo-deny`, dependency review, fuzzing (`fuzz/`: build and smoke-run with
 cargo-fuzz on nightly), Criterion benchmarks and informational coverage
 (`cargo llvm-cov --workspace --locked --summary-only`). The pipeline runs 64-bit
@@ -107,6 +107,23 @@ Linux and Windows builds.
   and add or update tests.
 - Security-sensitive changes are guarded by the `security-guard` check described
   below.
+
+## Persistence and reporting rules
+
+- SQLite schema changes must be numbered migrations tracked with
+  `PRAGMA user_version`; never renumber an applied migration. Opening a newer
+  schema must keep failing closed, and corrupt rows must surface as typed
+  errors rather than panics.
+- Never store real credentials in the history database, configuration
+  snapshots, reports or replay data. Persisted configuration snapshots are
+  re-validated through the full compiler, policy and adapter validation on
+  replay.
+- Report renderers must HTML-escape every dynamic value, keep the restrictive
+  CSP with no scripts/external resources, quote CSV fields and neutralize
+  formula-leading values. Add regression tests for injection strings.
+- Phase 2/4 design ADRs (0009–0012) are proposals only. Do not add live
+  adapters, network/TLS code, dynamic plugin loading or other gated features
+  without the explicit maintainer approval required by those ADRs.
 
 ## Architecture decisions
 

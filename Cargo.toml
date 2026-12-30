@@ -5,14 +5,16 @@ members = [
     "crates/ophydra-engine",
     "crates/ophydra-lab",
     "crates/ophydra-conformance",
+    "crates/ophydra-report",
+    "crates/ophydra-store",
     "crates/ophydra-cli",
 ]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/manustik/ophydra"
 authors = ["Ophydra contributors"]
@@ -23,6 +25,7 @@ async-trait = "0.1"
 clap = { version = "4.5", features = ["derive"] }
 jiff = { version = "1.1", features = ["serde"] }
 proptest = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -37,6 +40,8 @@ ophydra-core = { path = "crates/ophydra-core" }
 ophydra-engine = { path = "crates/ophydra-engine" }
 ophydra-lab = { path = "crates/ophydra-lab" }
 ophydra-conformance = { path = "crates/ophydra-conformance" }
+ophydra-report = { path = "crates/ophydra-report" }
+ophydra-store = { path = "crates/ophydra-store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -36,6 +36,8 @@
 - [ ] No real credentials, network targets, personal data or `unsafe` code were introduced.
 - [ ] Security-sensitive changes (policy, redaction, classification, execution, CI, dependencies) were considered against `docs/threat-model.md`.
 - [ ] New dependencies are justified and pass `cargo deny check`.
+- [ ] Persistence changes use numbered `PRAGMA user_version` migrations with tests; report changes keep HTML escaping/CSP and CSV formula neutralization.
+- [ ] No live adapter, network/TLS code, dynamic plugin loading or other gated feature was added without the approval required by ADRs 0009–0012.
 
 > Pull requests touching source, tests, examples, CI, dependencies, security or release
 > files are reviewed through the `security-guard` check. External contributors cannot add

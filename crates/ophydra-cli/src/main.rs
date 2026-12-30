@@ -5,6 +5,7 @@ mod bootstrap;
 mod cli;
 mod commands;
 mod config_io;
+mod db;
 mod exit;
 mod logging;
 mod output;
@@ -20,14 +21,23 @@ use crate::cli::{Cli, Command, ConfigCommand};
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     logging::init(cli.log_level);
+    let format = cli.format;
+    let db = cli.db.as_deref();
 
     let outcome = match cli.command {
-        Command::Version => Ok(commands::version::run(cli.format)),
+        Command::Version => Ok(commands::version::run(format)),
         Command::Config {
             command: ConfigCommand::Validate { file },
-        } => commands::config_validate::run(&file, cli.format),
-        Command::Run { file } => commands::run::run(&file, cli.format).await,
-        Command::Demo => commands::demo::run(cli.format).await,
+        } => commands::config_validate::run(&file, format),
+        Command::Run { file, no_save } => commands::run::run(&file, format, no_save, db).await,
+        Command::Demo { no_save } => commands::demo::run(format, no_save, db).await,
+        Command::History { command } => commands::history::run(&command, format, db),
+        Command::Replay { run_id } => commands::replay::run(&run_id, format, db).await,
+        Command::Export {
+            run_id,
+            report,
+            output,
+        } => commands::export::run(&run_id, report, output.as_deref(), db),
         Command::Completions { shell } => Ok(commands::generate::completions(shell)),
         Command::Man => commands::generate::man(),
     };

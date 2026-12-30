@@ -55,19 +55,40 @@ external targets, persistence, API, dashboard, plugin loading.
   optional native packages (`.deb`, `.rpm`) built from the same static binary
   (no registry tokens in CI without approval).
 
-## Phase 3 — Persistence and reporting
+**Design status (v0.3.0, proposed only — not implemented or active):**
 
-- Versioned, schema-validated SQLite persistence with explicit migrations.
-- Historical audit results with retention rules.
-- JSON and CSV export, HTML reports.
-- Reproducible test sessions (replay of plans and results).
-- No raw credential storage.
+- ADR 0009: adapter contract v2 and capability metadata.
+- ADR 0010: live adapter security/authorization review gate + scope policy v2.
+- ADR 0011: rustls-based TLS abstraction, deferred until an approved adapter
+  requires it.
+- Live adapters remain blocked behind ADR 0010 approval and the project brief's
+  safety boundaries.
 
-## Phase 4 — Extensibility
+## Phase 3 — Persistence and reporting (v0.3.0, delivered)
 
-- Adapter registration for external crates.
-- Versioned interfaces.
-- Plugin security model and compatibility tests.
+- Versioned SQLite persistence (`ophydra-store`) with `PRAGMA user_version`
+  migrations, fail-closed handling of future schemas and corrupt rows.
+- Historical audit results (`history list`, `history show`) with replayable
+  configuration snapshots.
+- JSON, CSV and self-contained HTML reports (`ophydra-report`, `export`), with
+  HTML escaping/CSP and CSV formula-injection mitigation.
+- Reproducible test sessions: `replay <RUN_ID>` re-validates and re-executes
+  the stored configuration, linking the new run via `replayed_from`.
+- No raw credential storage: only synthetic simulation data and validated
+  non-secret configuration are persisted.
+
+Remaining follow-ups for this phase (not blocking): optional retention/pruning
+policy, report branding/templates, and larger-history indexing after real
+usage feedback.
+
+## Phase 4 — Extensibility (design proposed, gate closed)
+
+- Adapter registration for external crates (static, vetted) — approved
+  direction in ADR 0012 Stage 1, not yet implemented.
+- Versioned interfaces (ADR 0009 proposal).
+- Plugin security model (ADR 0012 proposal: out-of-process capability-scoped
+  plugins; WASM optional; dynamic library loading rejected) and compatibility
+  tests — requires explicit approval before activation.
 - Contributor documentation for external adapters.
 
 ## Phase 5 — Operational tooling (evaluate)
