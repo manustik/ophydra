@@ -47,13 +47,21 @@ without publishing (`publish` is tag-gated).
 
 ## 3. macOS runtime smoke
 
-`.github/workflows/macos-smoke.yml` runs on `release: published` (or manually
-with a tag input). It downloads the macOS archives and executes the native
-binary (`version`, `demo --no-save`, `--format json run examples/lab.toml
---no-save`). On Apple Silicon it also runs the x86_64 binary when Rosetta is
-available; otherwise both Mach-O binaries are inspected with `file`. GitHub
-macOS runner capacity can delay the job; it is not a release gate and never
-blocks publishing.
+`.github/workflows/macos-smoke.yml` downloads the macOS archives and executes
+the native binary (`version`, `demo --no-save`, `--format json run
+examples/lab.toml --no-save`). On Apple Silicon it also runs the x86_64 binary
+when Rosetta is available; otherwise both Mach-O binaries are inspected with
+`file`. GitHub macOS runner capacity can delay the job; it is not a release
+gate and never blocks publishing.
+
+Releases created automatically by `release.yml` use `GITHUB_TOKEN`, and GitHub
+does not start new workflows from `GITHUB_TOKEN`-triggered events. For those
+releases (or whenever the `release: published` trigger does not fire), dispatch
+the smoke workflow manually after publishing:
+
+```bash
+gh workflow run macos-smoke.yml --repo manustik/ophydra --ref main -f tag=vX.Y.Z
+```
 
 ## 4. crates.io Trusted Publishing
 

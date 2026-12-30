@@ -174,8 +174,9 @@ Tagged releases (`v*`) are built from the tagged commit by
   There is one portable binary per architecture instead of per-distribution
   builds.
 - macOS archives are additionally executed on a macOS runner by the
-  `macos-smoke.yml` workflow after a release is published (runner capacity
-  permitting); x86_64 runs under Rosetta when available.
+  `macos-smoke.yml` workflow (dispatched manually for workflow-created
+  releases, or triggered by release publication; runner capacity permitting).
+  x86_64 runs under Rosetta when available.
 - crates.io publication is prepared as a manual, tag-based Trusted Publishing
   workflow (`publish-crates.yml`, no stored tokens) and requires the
   maintainer to configure Trusted Publishers on crates.io. See
