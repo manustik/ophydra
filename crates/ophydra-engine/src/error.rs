@@ -1,0 +1,64 @@
+//! Engine-level errors.
+
+use ophydra_core::errors::ErrorCategory;
+use ophydra_core::events::Component;
+use ophydra_core::ids::{AdapterId, TargetId};
+use ophydra_core::policy::PolicyViolation;
+use ophydra_core::state::InvalidTransition;
+
+/// Error returned when registering adapters fails.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RegistryError {
+    /// An adapter with the same identifier is already registered.
+    #[error("adapter `{0}` is already registered")]
+    Duplicate(AdapterId),
+}
+
+/// Error returned when a run cannot start or complete successfully.
+///
+/// Per-attempt failures do not surface as `EngineError`; they become findings.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EngineError {
+    /// The plan names an adapter that is not registered.
+    #[error("adapter `{0}` is not registered")]
+    AdapterNotRegistered(AdapterId),
+    /// The scope policy rejected the plan.
+    #[error("policy denied the plan: {0}")]
+    Policy(#[from] PolicyViolation),
+    /// The adapter rejected the options of a target during validation.
+    #[error("adapter rejected the configuration of target `{target}`: {message}")]
+    AdapterConfig {
+        /// Target whose options were rejected.
+        target: TargetId,
+        /// Sanitized error description.
+        message: String,
+    },
+    /// An internal lifecycle transition was rejected.
+    #[error(transparent)]
+    State(#[from] InvalidTransition),
+}
+
+impl EngineError {
+    /// Error category reported in events.
+    #[must_use]
+    pub fn category(&self) -> ErrorCategory {
+        match self {
+            Self::AdapterNotRegistered(_) | Self::AdapterConfig { .. } => {
+                ErrorCategory::Configuration
+            }
+            Self::Policy(_) => ErrorCategory::PolicyDenied,
+            Self::State(_) => ErrorCategory::Internal,
+        }
+    }
+
+    /// Component responsible for the error.
+    #[must_use]
+    pub fn component(&self) -> Component {
+        match self {
+            Self::Policy(_) => Component::Policy,
+            Self::AdapterNotRegistered(_) | Self::AdapterConfig { .. } | Self::State(_) => {
+                Component::Engine
+            }
+        }
+    }
+}

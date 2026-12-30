@@ -1,0 +1,18 @@
+version = 1
+adapter = "simulator"
+
+[policy]
+mode = "laboratory"
+allowed_targets = ["lab-a"]
+
+[budget]
+max_attempts = 1
+max_concurrency = 1
+attempt_timeout_ms = 100
+run_timeout_ms = 1000
+
+[[targets]]
+id = "lab-a"
+label = "Lab A"
+[targets.options]
+scenario = "not-a-scenario"
