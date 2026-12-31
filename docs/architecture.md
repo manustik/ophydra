@@ -42,7 +42,7 @@ Pure domain layer. Dependencies: `serde`, `serde_json`, `thiserror`,
 | `state` | `ExecutionStatus`, `InvalidTransition`, `StateTracker`. |
 | `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`; default-deny allowlist + network-mode authorization/scope gates, carried into `AuthorizedPlan`. |
 | `scope` | Policy-v2 network scope model: validated `HostPattern` (exact DNS, constrained `*.suffix`, IP, CIDR), `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkTarget`, default-deny `NetworkScope::authorize`/`authorize_target` and validated `min_interval_ms`. Consumed by policy, engine and `ophydra-net`. |
-| `credentials` | `Credential` (redacted `Debug`/`Display`, non-serializable runtime username/password pair), lazy `CredentialSource`/`CredentialCursor` traits and `CredentialSourceError` (messages never contain credential values). |
+| `credentials` | `Credential` (redacted `Debug`/`Display`, non-serializable runtime username/password pair), lazy `CredentialSource`/`CredentialCursor` traits, `CredentialSourceError` (messages never contain credential values), pure `CredentialPairFormat`/`parse_credential_pair` and value-only username/password validators. |
 | `config` | Strict TOML-shaped `AuditConfig` schema (`[authorization]`, `[network_scope]`), `ConfigIssue`, `compile()`. |
 | `redaction` | `SecretString`, `is_sensitive_key`, `sanitize_text`, `sanitize_metadata`. |
 | `events` | `AuditEvent`, `EventKind`, `Component`, `EventSink`, `CollectingSink`, `NullEventSink`. |
@@ -442,6 +442,9 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 ## Testing layout
 
 - Unit tests inline in core, engine and lab modules.
+- Fuzz targets (`fuzz/`, nightly only): `parse_config`, `sanitize_text`,
+  `identifiers` and `credential_pairs` (colon/CSV/TSV pair parsing and
+  username/password validation invariants).
 - Property-based tests: `crates/ophydra-core/tests/properties.rs`.
 - Engine integration tests with synthetic adapters and paused Tokio time:
   `crates/ophydra-engine/tests/engine.rs` (including network mode scope
@@ -462,7 +465,9 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Local live-mode lab (Phase 6B): `lab/` contains loopback-only Compose
   services for HTTP Basic/Form and SSH with synthetic fixtures, an optional
   Hydra container profile and `lab/scripts/smoke.py`; it is manual/local and not
-  required by CI.
+  required by CI. Phase 6F adds `lab/scripts/benchmark.py` for manual
+  Ophydra-vs-Hydra runs with synthetic fixtures; Docker/Hydra execution cannot
+  run in the maintainer environment and is tracked in repository issues.
 - Adapter conformance suite: `ophydra-conformance` with its own contract
   tests using synthetic good/bad adapters, plus the simulator conformance
   test in `crates/ophydra-lab/tests/conformance.rs`.

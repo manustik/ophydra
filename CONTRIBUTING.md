@@ -101,9 +101,13 @@ Linux and Windows builds.
   (in-process HTTP/TLS/SSH servers), `crates/ophydra-engine/tests/engine.rs`
   (network mode scope, pacing, circuit breaker, lazy multi-credential streaming
   and budgets with paused Tokio time), `crates/ophydra-cli/src/credentials.rs`
-  (streaming file/pair parsing and bounded dedup) and loopback HTTP CLI tests
+  (streaming file/pair parsing and bounded dedup; pure pair parsing/validation
+  lives in `ophydra-core::credentials` and is covered by the
+  `fuzz/fuzz_targets/credential_pairs.rs` target) and loopback HTTP CLI tests
   in `crates/ophydra-cli/tests/cli.rs`; keep new network-mode tests
-  offline/loopback and deterministic.
+  offline/loopback and deterministic. `lab/scripts/benchmark.py` is a manual
+  local-lab harness only and must never become a CI dependency or target
+  non-loopback hosts.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
@@ -155,9 +159,9 @@ Linux and Windows builds.
   versioning), ADR 0012 Stage 1 is implemented (static external adapter author
   kit/example), and ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted and
-  implemented for Phase 6C/6D/6E (`http`/`ssh`, verified TLS, lazy streaming
-  credential sources and ephemeral display). ADR 0012 Stages 2-3 plugins
-  remain Proposed and inactive. Do not add live adapters, network/TLS
+  implemented for Phase 6C/6D/6E/6F (`http`/`ssh`, verified TLS, lazy streaming
+  credential sources, ephemeral display, fuzzing and manual benchmark harness).
+  ADR 0012 Stages 2-3 plugins remain Proposed and inactive. Do not add live adapters, network/TLS
   code, dynamic plugin loading or other gated features without the explicit
   maintainer approval required by those ADRs. External adapter contributions
   must follow `docs/adapters.md` and pass `ophydra-conformance`.

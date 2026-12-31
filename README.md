@@ -87,6 +87,11 @@ code, comments or tests are used.
   events, history and reports never contain credentials. `--show-credentials`
   emits discovered matches only in the current stdout output (JSON adds the
   ephemeral `discovered_credentials` field); they are never saved.
+- **Phase 6F hardening/benchmark harness:** pure credential pair parsing and
+  validation fuzzed by the `credential_pairs` target, local threat-model
+  review, and `lab/scripts/benchmark.py` for manual Ophydra-vs-Hydra runs with
+  synthetic lab fixtures. Docker Compose and Hydra execution are external
+  validation tracked in repository issues (not run on the maintainer machine).
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
   contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
   CI jobs.
@@ -317,14 +322,18 @@ cargo bench -p ophydra-core --locked
 
 # Optional fuzzing (nightly toolchain and cargo-fuzz):
 cargo +nightly fuzz run parse_config -- -runs=1000
+cargo +nightly fuzz run credential_pairs -- -runs=1000
 ```
 
 The canonical CI toolchain is Rust `1.100.1`; the `msrv` job also tests the
 declared `rust-version = "1.89"` on Rust 1.89.0. See [`fuzz/README.md`](fuzz/README.md)
 for the fuzz targets and invariants.
 
-For local live-adapter development, see [`lab/README.md`](lab/README.md)
-(requires Docker Compose; synthetic fixtures and loopback ports only).
+For local live-adapter development and manual Hydra comparison, see
+[`lab/README.md`](lab/README.md) (requires Docker Compose; synthetic fixtures
+and loopback ports only). The manual benchmark harness is
+`lab/scripts/benchmark.py`; it is never a CI dependency and external validation
+is tracked in the repository issues.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 and [`SECURITY.md`](SECURITY.md); notable changes are tracked in

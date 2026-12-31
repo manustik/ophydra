@@ -117,7 +117,7 @@ jobs:
 
       - name: Smoke-run fuzz targets
         run: |
-          for target in parse_config sanitize_text identifiers; do
+          for target in parse_config sanitize_text identifiers credential_pairs; do
             cargo +nightly fuzz run "$target" -- -runs=256 -max_len=2048 -timeout=5
           done
 

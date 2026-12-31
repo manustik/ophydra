@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+Phase 6F — hardening, credential-parser fuzzing and manual local-lab benchmark
+harness. Docker Compose/Hydra execution remains external validation tracked in
+repository issues because the maintainer environment has no Docker.
+
+### Added
+
+- **Core credential parser API/fuzzing:** `CredentialPairFormat`,
+  `CredentialFormatError`, `parse_credential_pair` and value-only
+  `validate_credential_username`/`validate_credential_password` in
+  `ophydra-core::credentials` (colon and quoted CSV/TSV pair parsing; static
+  errors never echo values). CLI streaming parser now uses these functions.
+- **New fuzz target:** `fuzz/fuzz_targets/credential_pairs.rs` (added to
+  `fuzz/Cargo.toml`, CI fuzz loop and `fuzz/README.md`) asserts pair parsing
+  and username/password validation never panic and accepted values are
+  non-empty/control-free.
+- **Manual lab benchmark harness:** `lab/scripts/benchmark.py` runs a built
+  `ophydra` binary against the loopback HTTP Basic/Form or SSH lab services
+  and optionally invokes Hydra (host binary or official Compose profile) with
+  the same synthetic fixtures. It reports JSON durations, Ophydra attempt
+  counts/rates and best-effort Hydra timing/attempts; it checks loopback-only
+  targets, never starts containers and never prints credential values. Docs,
+  help text and external-testing issues cover its use.
+- **Local hardening review:** threat model updated with Phase 6F review
+  results, explicit external-validation gaps (Docker Compose smoke, streaming
+  live end-to-end and Hydra benchmark) and issue-tracked manual steps; added
+  local loopback verification of the benchmark script's HTTP Basic/Form paths
+  outside Docker.
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.10.0`.
+- Updated README, CONTRIBUTING, SECURITY, architecture, roadmap, threat model,
+  ADR 0014, lab README, fuzz README and CLI/core tests for Phase 6F.
+- Docker Compose smoke/live-streaming/Hydra validation is tracked in
+  repository issues for maintainers/testers with Docker; no CI job depends on
+  Docker or Hydra.
+
 ## [0.9.0] - 2026-12-31
 
 Phase 6E — lazy streaming credential engine and CLI for opt-in live HTTP/SSH

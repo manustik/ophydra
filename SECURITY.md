@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.9.x (opt-in live HTTP/SSH mode with streaming user-supplied credentials; simulation default) | Yes |
-| 0.8.x | Best effort; upgrade recommended |
-| 0.7.x and earlier | Unsupported |
+| 0.10.x (Phase 6F hardening/fuzz/benchmark harness; opt-in live HTTP/SSH; simulation default) | Yes |
+| 0.9.x | Best effort; upgrade recommended |
+| 0.8.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -181,9 +181,12 @@ Out of scope:
   `mode = "network"`, `[authorization] confirmed = true`, a non-empty
   `network_scope`, `--authorized`, and user-supplied runtime credentials;
   simulation remains the default. Credential values and paths are never stored
-  in history/reports/events/logs. ADR 0012 Stages 2-3 plugins remain Proposed
-  and inactive. Additional adapters require their own review, loopback-only
-  tests, `cargo-deny`, MSRV and updated threat-model checks.
+  in history/reports/events/logs. Phase 6F adds `credential_pairs` fuzzing,
+  core pair-parser hardening, a manual Docker/Hydra benchmark harness and a
+  threat-model review; Docker/Hydra execution is tracked in repository issues
+  and was not run in the maintainer environment. ADR 0012 Stages 2-3 plugins
+  remain Proposed and inactive. Additional adapters require their own review,
+  loopback-only tests, `cargo-deny`, MSRV and updated threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

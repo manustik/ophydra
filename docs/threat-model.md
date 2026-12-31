@@ -251,7 +251,20 @@ TLS code.
   streaming credential sources (single/user files/pair files/stdin), bounded
   deduplication, stop/continue semantics, attempt-budget capping and ephemeral
   `--show-credentials` are implemented and covered by loopback/budget tests.
-  Phase 6F hardening and lab benchmarking remain.
+- **Phase 6F hardening review (v0.10.0):** pure credential pair parsing and
+  username/password validation moved into `ophydra-core::credentials` and
+  added as the `credential_pairs` cargo-fuzz target alongside the existing
+  config/sanitization/identifier targets; CLI credential parsing tests cover
+  BOM/CRLF/CR normalization, comments/blanks, size/UTF-8/control limits,
+  colon/CSV/TSV quoting, bounded deduplication and redacted errors; loopback
+  HTTP tests cover streaming files/stdin, ephemeral display and history/export
+  non-persistence; engine tests cover multi-credential budgets, breaker and
+  cancellation interactions. Local review found no new critical/high issue
+  beyond the operator-authorization and heuristic-redaction residuals already
+  listed here. Docker Compose lab validation, Hydra comparison benchmarks and
+  live end-to-end lab checks cannot run without Docker/Hydra and remain
+  tracked in the repository issues (see `lab/README.md`); they are not claimed
+  as locally verified.
 - **Threat:** TLS misconfiguration or a vulnerable crypto/SSH dependency
   exposes credentials or breaks cross-platform builds.
 - **Mitigation:** `ophydra-net` uses `rustls` with verification always enabled,
@@ -311,8 +324,10 @@ supporting dynamic plugins, or changing `ExecutionMode`. ADR 0010, ADR 0011
 and ADR 0014 are accepted; Phases 6C/6D/6E implement the runtime/config/scope/
 pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters, lazy
 streaming credential sources, bounded deduplication and ephemeral
-`--show-credentials`; Phase 6F hardening/benchmarking remains. ADR 0012
-Stages 2-3 (manifest discovery, out-of-process plugins,
+`--show-credentials`; Phase 6F adds credential-parser fuzzing, benchmark
+harness/documentation and a local hardening review, with external Docker/Hydra
+validation tracked in repository issues. ADR 0012 Stages 2-3 (manifest
+discovery, out-of-process plugins,
 optional WASM) remain **Proposed** and inactive. ADR 0013 is implemented as the
 loopback-only, read-only local API/dashboard/metrics described above and does
 not add outbound network access or audit execution over HTTP.
