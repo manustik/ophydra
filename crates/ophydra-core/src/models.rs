@@ -80,20 +80,26 @@ impl From<TargetLabel> for String {
 
 /// Execution mode supported by the policy layer.
 ///
-/// The first milestone only permits laboratory (simulated) execution. Adding a
-/// new variant requires an explicit security review and a new ADR.
+/// Laboratory mode is the default simulation-only mode. Network mode is the
+/// explicitly gated live mode from ADR 0010/0014 and requires authorization,
+/// a non-empty network scope and adapter metadata declaring network access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionMode {
     /// Deterministic in-process simulation only; no external network access.
     Laboratory,
+    /// Authorized live network execution under the network scope and pacing rules.
+    Network,
 }
 
 impl ExecutionMode {
     /// Returns the stable snake_case representation used in JSON output.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        "laboratory"
+        match self {
+            Self::Laboratory => "laboratory",
+            Self::Network => "network",
+        }
     }
 }
 
@@ -329,7 +335,7 @@ impl AuditFinding {
     ///
     /// | Error category | Outcome |
     /// |---|---|
-    /// | `configuration`, `policy_denied`, `budget_exhausted`, `cancelled` | `skipped` |
+    /// | `configuration`, `policy_denied`, `budget_exhausted`, `rate_limited`, `cancelled` | `skipped` |
     /// | `timeout`, `unavailable`, `protocol`, `internal` | `inconclusive` |
     #[must_use]
     pub fn from_adapter_response(target: TargetId, response: &CheckResponse) -> Self {
@@ -346,6 +352,7 @@ impl AuditFinding {
                     ErrorCategory::Configuration
                     | ErrorCategory::PolicyDenied
                     | ErrorCategory::BudgetExhausted
+                    | ErrorCategory::RateLimited
                     | ErrorCategory::Cancelled => CheckOutcome::Skipped,
                     ErrorCategory::Timeout
                     | ErrorCategory::Unavailable
@@ -625,6 +632,7 @@ mod tests {
             (ErrorCategory::Configuration, CheckOutcome::Skipped),
             (ErrorCategory::PolicyDenied, CheckOutcome::Skipped),
             (ErrorCategory::BudgetExhausted, CheckOutcome::Skipped),
+            (ErrorCategory::RateLimited, CheckOutcome::Skipped),
             (ErrorCategory::Cancelled, CheckOutcome::Skipped),
             (ErrorCategory::Timeout, CheckOutcome::Inconclusive),
             (ErrorCategory::Unavailable, CheckOutcome::Inconclusive),

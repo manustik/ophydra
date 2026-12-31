@@ -5,9 +5,10 @@ use std::sync::Arc;
 use ophydra_core::events::{EventKind, EventSink};
 use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{
-    AuditPlan, AuditResult, ExecutionContext, SUPPORTED_ADAPTER_INTERFACE_VERSION,
+    AuditPlan, AuditResult, ExecutionContext, ExecutionMode, SUPPORTED_ADAPTER_INTERFACE_VERSION,
 };
 use ophydra_core::policy::{AuthorizedPlan, ScopePolicy};
+use ophydra_core::scope::NetworkTarget;
 use ophydra_core::state::ExecutionStatus;
 use ophydra_core::traits::ProtocolAdapter;
 
@@ -15,7 +16,13 @@ use crate::control::RunControl;
 use crate::error::EngineError;
 use crate::lifecycle::Lifecycle;
 use crate::registry::AdapterRegistry;
-use crate::scheduler::{Termination, execute_attempts};
+use crate::scheduler::{NetworkExecution, Termination, execute_attempts};
+
+struct Validated {
+    adapter: Arc<dyn ProtocolAdapter>,
+    authorized: AuthorizedPlan,
+    network_targets: Vec<NetworkTarget>,
+}
 
 /// Orchestrates validation, bounded execution and result assembly.
 #[derive(Debug, Clone)]
@@ -53,7 +60,11 @@ impl Engine {
         let mut lifecycle = Lifecycle::begin(run_id, sink)?;
 
         let validated = self.validate(plan, policy);
-        let (adapter, authorized) = match validated {
+        let Validated {
+            adapter,
+            authorized,
+            network_targets,
+        } = match validated {
             Ok(validated) => validated,
             Err(error) => {
                 lifecycle.validation_failed(&error)?;
@@ -67,14 +78,19 @@ impl Engine {
         let context = ExecutionContext {
             run_id,
             adapter: authorized.plan().adapter.clone(),
-            mode: policy.mode(),
+            mode: authorized.mode(),
         };
+        let network = (authorized.mode() == ExecutionMode::Network).then_some(NetworkExecution {
+            scope: authorized.network_scope(),
+            endpoints: &network_targets,
+        });
         let (findings, termination) = execute_attempts(
             run_id,
             adapter,
             &context,
             &targets,
             authorized.budget(),
+            network,
             control.token(),
             sink,
         )
@@ -95,11 +111,7 @@ impl Engine {
         ))
     }
 
-    fn validate(
-        &self,
-        plan: &AuditPlan,
-        policy: &ScopePolicy,
-    ) -> Result<(Arc<dyn ProtocolAdapter>, AuthorizedPlan), EngineError> {
+    fn validate(&self, plan: &AuditPlan, policy: &ScopePolicy) -> Result<Validated, EngineError> {
         let adapter = self
             .registry
             .get(&plan.adapter)
@@ -113,6 +125,15 @@ impl Engine {
             });
         }
         let authorized = policy.authorize(plan)?;
+        let network_mode = policy.mode() == ExecutionMode::Network;
+        let network_access = adapter.metadata().capabilities.network_access;
+        if network_access != network_mode {
+            return Err(EngineError::AdapterModeMismatch {
+                adapter: plan.adapter.clone(),
+                mode: policy.mode(),
+                network_access,
+            });
+        }
         for target in &plan.targets {
             adapter.validate_config(&target.options).map_err(|error| {
                 EngineError::AdapterConfig {
@@ -121,6 +142,26 @@ impl Engine {
                 }
             })?;
         }
-        Ok((adapter, authorized))
+        let mut network_targets = Vec::new();
+        if network_mode {
+            for target in &plan.targets {
+                let endpoint = adapter
+                    .network_target(&target.options)
+                    .map_err(|error| EngineError::AdapterConfig {
+                        target: target.id.clone(),
+                        message: error.to_string(),
+                    })?
+                    .ok_or_else(|| EngineError::NetworkTargetMissing {
+                        target: target.id.clone(),
+                    })?;
+                policy.authorize_network_target(&target.id, &endpoint)?;
+                network_targets.push(endpoint);
+            }
+        }
+        Ok(Validated {
+            adapter,
+            authorized,
+            network_targets,
+        })
     }
 }

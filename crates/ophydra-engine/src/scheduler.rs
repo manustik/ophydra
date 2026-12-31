@@ -1,11 +1,17 @@
-//! Bounded attempt scheduler with deadlines and cancellation.
+//! Bounded attempt scheduler with deadlines, cancellation, per-target pacing
+//! and lockout circuit breaking.
 //!
 //! At most `max_concurrency` attempt tasks exist at any moment. Each task
 //! races the adapter check against the per-attempt timeout and the run-level
 //! cancellation token. Cancellation is enforced by dropping the check future,
 //! so an unresponsive adapter cannot block shutdown.
+//!
+//! In network mode the scheduler also revalidates every target endpoint
+//! against the authorized network scope before launch, serializes attempts per
+//! endpoint, respects `min_interval_ms` spacing and stops launching further
+//! attempts for an endpoint after a `rate_limited` response.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,11 +21,21 @@ use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{
     AuditFinding, CheckOutcome, ExecutionBudget, ExecutionContext, TargetDescriptor,
 };
+use ophydra_core::scope::{NetworkScope, NetworkTarget};
 use ophydra_core::state::ExecutionStatus;
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use tokio::task::{Id, JoinError, JoinSet};
-use tokio::time::Instant;
+use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
+
+/// Network authorization context for scheduler attempts.
+#[derive(Clone, Copy)]
+pub(crate) struct NetworkExecution<'a> {
+    /// Authorized network scope revalidated before every attempt.
+    pub(crate) scope: &'a NetworkScope,
+    /// Endpoint per target, computed during engine validation.
+    pub(crate) endpoints: &'a [NetworkTarget],
+}
 
 /// How the scheduler stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,28 +53,38 @@ enum AttemptCompletion {
     Interrupted,
 }
 
+struct EndpointState {
+    active: bool,
+    next_allowed: Instant,
+    open: bool,
+}
+
 /// Executes one attempt per target under the given budget.
 ///
 /// Findings are returned in target order regardless of completion order, and
 /// `attempt_finished` events are emitted in that same deterministic order.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_attempts(
     run_id: AuditRunId,
     adapter: Arc<dyn ProtocolAdapter>,
     context: &ExecutionContext,
     targets: &[TargetDescriptor],
     budget: ExecutionBudget,
+    network: Option<NetworkExecution<'_>>,
     cancellation: CancellationToken,
     sink: &dyn EventSink,
 ) -> (Vec<AuditFinding>, Termination) {
     let run_token = cancellation.child_token();
     let deadline = Instant::now() + budget.run_timeout();
     let max_concurrency = budget.max_concurrency() as usize;
+    let min_interval = Duration::from_millis(network.map_or(0, |net| net.scope.min_interval_ms()));
 
     let mut join_set: JoinSet<(usize, AttemptCompletion)> = JoinSet::new();
     let mut task_indices: HashMap<Id, usize> = HashMap::new();
     let mut results: Vec<Option<AuditFinding>> = vec![None; targets.len()];
     let mut started = vec![false; targets.len()];
-    let mut next_index = 0usize;
+    let mut pending: VecDeque<usize> = (0..targets.len()).collect();
+    let mut endpoint_states: HashMap<NetworkTarget, EndpointState> = HashMap::new();
     let mut termination: Option<Termination> = None;
 
     loop {
@@ -71,67 +97,138 @@ pub(crate) async fn execute_attempts(
             }
         }
 
-        while termination.is_none()
-            && join_set.len() < max_concurrency
-            && next_index < targets.len()
-        {
-            if Instant::now() >= deadline {
-                termination = Some(Termination::TimedOut);
-                run_token.cancel();
-                break;
+        let now = Instant::now();
+        let mut next_wake: Option<Instant> = None;
+
+        if termination.is_none() {
+            let mut position = 0;
+            while position < pending.len() && join_set.len() < max_concurrency {
+                let index = pending[position];
+                let Some(net) = network else {
+                    pending.remove(position);
+                    launch_attempt(
+                        run_id,
+                        &adapter,
+                        context,
+                        targets,
+                        index,
+                        budget.attempt_timeout(),
+                        &run_token,
+                        sink,
+                        &mut join_set,
+                        &mut task_indices,
+                        &mut started,
+                    );
+                    continue;
+                };
+
+                let Some(endpoint) = net.endpoints.get(index).cloned() else {
+                    pending.remove(position);
+                    results[index] = Some(network_denied_finding(
+                        targets[index].id.clone(),
+                        "network endpoint missing before attempt",
+                    ));
+                    continue;
+                };
+
+                if let Err(violation) = net.scope.authorize_target(&endpoint) {
+                    pending.remove(position);
+                    results[index] = Some(network_denied_finding(
+                        targets[index].id.clone(),
+                        &format!("network target denied before attempt: {violation}"),
+                    ));
+                    continue;
+                }
+
+                let state =
+                    endpoint_states
+                        .entry(endpoint.clone())
+                        .or_insert_with(|| EndpointState {
+                            active: false,
+                            next_allowed: now,
+                            open: false,
+                        });
+                if state.open {
+                    pending.remove(position);
+                    results[index] = Some(circuit_breaker_finding(targets[index].id.clone()));
+                    continue;
+                }
+                if state.active {
+                    position += 1;
+                    continue;
+                }
+                if state.next_allowed > now {
+                    next_wake = Some(match next_wake {
+                        Some(existing) => existing.min(state.next_allowed),
+                        None => state.next_allowed,
+                    });
+                    position += 1;
+                    continue;
+                }
+
+                pending.remove(position);
+                if let Some(state) = endpoint_states.get_mut(&endpoint) {
+                    state.active = true;
+                    state.next_allowed = now.checked_add(min_interval).unwrap_or(now);
+                }
+                launch_attempt(
+                    run_id,
+                    &adapter,
+                    context,
+                    targets,
+                    index,
+                    budget.attempt_timeout(),
+                    &run_token,
+                    sink,
+                    &mut join_set,
+                    &mut task_indices,
+                    &mut started,
+                );
             }
-            let index = next_index;
-            next_index += 1;
-            started[index] = true;
-            let target = &targets[index];
-
-            let started_event = AuditEvent::new(
-                run_id,
-                Component::Engine,
-                EventKind::AttemptStarted,
-                ExecutionStatus::Running,
-            )
-            .with_target(target.id.clone())
-            .with_metadata([("label", target.label.as_str())]);
-            sink.emit(&started_event);
-
-            let task_adapter = Arc::clone(&adapter);
-            let task_context = context.clone();
-            let task_token = run_token.clone();
-            let request = CheckRequest {
-                target: target.id.clone(),
-                options: target.options.clone(),
-            };
-            let attempt_timeout = budget.attempt_timeout();
-            let handle = join_set.spawn(async move {
-                let completion = run_attempt(
-                    task_adapter.as_ref(),
-                    &task_context,
-                    request,
-                    attempt_timeout,
-                    &task_token,
-                )
-                .await;
-                (index, completion)
-            });
-            task_indices.insert(handle.id(), index);
         }
 
         if join_set.is_empty() {
-            if termination.is_some() || next_index >= targets.len() {
+            if termination.is_some() || pending.is_empty() {
                 break;
             }
-            continue;
+            if let Some(wake) = next_wake {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                tokio::select! {
+                    biased;
+                    () = run_token.cancelled() => {
+                        termination = Some(Termination::Cancelled);
+                    }
+                    () = tokio::time::sleep(remaining) => {
+                        termination = Some(Termination::TimedOut);
+                        run_token.cancel();
+                    }
+                    () = sleep_until(wake) => {}
+                }
+                continue;
+            }
+            // No task is active and nothing is launchable; avoid busy looping.
+            break;
         }
 
         if termination.is_some() {
             // No new attempts are launched; drain interrupted tasks. Their
             // futures observe cancellation promptly, so draining is bounded.
-            if let Some(joined) = join_set.join_next().await {
-                record_join_result(joined, &mut task_indices, targets, &mut results);
+            if let Some(joined) = join_set.join_next().await
+                && let Some(index) =
+                    record_join_result(joined, &mut task_indices, targets, &mut results)
+            {
+                finish_network_attempt(
+                    index,
+                    network,
+                    &mut endpoint_states,
+                    &mut pending,
+                    targets,
+                    &mut results,
+                );
             }
         } else {
             let remaining = deadline.saturating_duration_since(Instant::now());
+            let launch_wait = next_wake.filter(|wake| *wake > Instant::now());
             tokio::select! {
                 biased;
                 () = run_token.cancelled() => {
@@ -141,9 +238,25 @@ pub(crate) async fn execute_attempts(
                     termination = Some(Termination::TimedOut);
                     run_token.cancel();
                 }
+                () = async {
+                    match launch_wait {
+                        Some(wake) => sleep_until(wake).await,
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
                 joined = join_set.join_next() => {
-                    if let Some(joined) = joined {
-                        record_join_result(joined, &mut task_indices, targets, &mut results);
+                    if let Some(joined) = joined
+                        && let Some(index) =
+                            record_join_result(joined, &mut task_indices, targets, &mut results)
+                    {
+                        finish_network_attempt(
+                            index,
+                            network,
+                            &mut endpoint_states,
+                            &mut pending,
+                            targets,
+                            &mut results,
+                        );
                     }
                 }
             }
@@ -222,6 +335,115 @@ pub(crate) async fn execute_attempts(
     (findings, termination)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn launch_attempt(
+    run_id: AuditRunId,
+    adapter: &Arc<dyn ProtocolAdapter>,
+    context: &ExecutionContext,
+    targets: &[TargetDescriptor],
+    index: usize,
+    attempt_timeout: Duration,
+    run_token: &CancellationToken,
+    sink: &dyn EventSink,
+    join_set: &mut JoinSet<(usize, AttemptCompletion)>,
+    task_indices: &mut HashMap<Id, usize>,
+    started: &mut [bool],
+) {
+    started[index] = true;
+    let target = &targets[index];
+
+    let started_event = AuditEvent::new(
+        run_id,
+        Component::Engine,
+        EventKind::AttemptStarted,
+        ExecutionStatus::Running,
+    )
+    .with_target(target.id.clone())
+    .with_metadata([("label", target.label.as_str())]);
+    sink.emit(&started_event);
+
+    let task_adapter = Arc::clone(adapter);
+    let task_context = context.clone();
+    let task_token = run_token.clone();
+    let request = CheckRequest {
+        target: target.id.clone(),
+        options: target.options.clone(),
+    };
+    let handle = join_set.spawn(async move {
+        let completion = run_attempt(
+            task_adapter.as_ref(),
+            &task_context,
+            request,
+            attempt_timeout,
+            &task_token,
+        )
+        .await;
+        (index, completion)
+    });
+    task_indices.insert(handle.id(), index);
+}
+
+fn finish_network_attempt(
+    index: usize,
+    network: Option<NetworkExecution<'_>>,
+    endpoint_states: &mut HashMap<NetworkTarget, EndpointState>,
+    pending: &mut VecDeque<usize>,
+    targets: &[TargetDescriptor],
+    results: &mut [Option<AuditFinding>],
+) {
+    let Some(net) = network else {
+        return;
+    };
+    let Some(endpoint) = net.endpoints.get(index) else {
+        return;
+    };
+    if let Some(state) = endpoint_states.get_mut(endpoint) {
+        state.active = false;
+    }
+    let rate_limited = results
+        .get(index)
+        .and_then(Option::as_ref)
+        .is_some_and(|finding| finding.error_category == Some(ErrorCategory::RateLimited));
+    if !rate_limited {
+        return;
+    }
+    if let Some(state) = endpoint_states.get_mut(endpoint) {
+        if state.open {
+            return;
+        }
+        state.open = true;
+    }
+    let mut position = 0;
+    while position < pending.len() {
+        let candidate = pending[position];
+        if net.endpoints.get(candidate) == Some(endpoint) {
+            pending.remove(position);
+            results[candidate] = Some(circuit_breaker_finding(targets[candidate].id.clone()));
+        } else {
+            position += 1;
+        }
+    }
+}
+
+fn network_denied_finding(target: ophydra_core::ids::TargetId, detail: &str) -> AuditFinding {
+    AuditFinding {
+        target,
+        outcome: CheckOutcome::Skipped,
+        error_category: Some(ErrorCategory::PolicyDenied),
+        detail: detail.to_owned(),
+    }
+}
+
+fn circuit_breaker_finding(target: ophydra_core::ids::TargetId) -> AuditFinding {
+    AuditFinding {
+        target,
+        outcome: CheckOutcome::Skipped,
+        error_category: Some(ErrorCategory::RateLimited),
+        detail: "circuit breaker stopped further attempts for this target after a rate-limit/lockout response"
+            .to_owned(),
+    }
+}
+
 async fn run_attempt(
     adapter: &dyn ProtocolAdapter,
     context: &ExecutionContext,
@@ -254,13 +476,15 @@ fn record_join_result(
     task_indices: &mut HashMap<Id, usize>,
     targets: &[TargetDescriptor],
     results: &mut [Option<AuditFinding>],
-) {
+) -> Option<usize> {
     match joined {
         Ok((index, AttemptCompletion::Finished(finding))) => {
             results[index] = Some(finding);
+            Some(index)
         }
-        Ok((_, AttemptCompletion::Interrupted)) => {
+        Ok((index, AttemptCompletion::Interrupted)) => {
             // Left empty; finalized as skipped/inconclusive according to termination.
+            Some(index)
         }
         Err(join_error) => {
             if let Some(index) = task_indices.remove(&join_error.id()) {
@@ -271,6 +495,9 @@ fn record_join_result(
                     targets[index].id.clone(),
                     &response,
                 ));
+                Some(index)
+            } else {
+                None
             }
         }
     }

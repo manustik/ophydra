@@ -227,6 +227,7 @@ fn audit_event_schema_matches_serialized_events() {
         "configuration",
         "policy_denied",
         "budget_exhausted",
+        "rate_limited",
         "timeout",
         "unavailable",
         "protocol",

@@ -8,12 +8,13 @@ members = [
     "crates/ophydra-report",
     "crates/ophydra-store",
     "crates/ophydra-cli",
+    "crates/ophydra-net",
     "examples/custom-adapter",
 ]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -38,12 +39,12 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 
-ophydra-core = { version = "0.6.1", path = "crates/ophydra-core" }
-ophydra-engine = { version = "0.6.1", path = "crates/ophydra-engine" }
-ophydra-lab = { version = "0.6.1", path = "crates/ophydra-lab" }
-ophydra-conformance = { version = "0.6.1", path = "crates/ophydra-conformance" }
-ophydra-report = { version = "0.6.1", path = "crates/ophydra-report" }
-ophydra-store = { version = "0.6.1", path = "crates/ophydra-store" }
+ophydra-core = { version = "0.7.0", path = "crates/ophydra-core" }
+ophydra-engine = { version = "0.7.0", path = "crates/ophydra-engine" }
+ophydra-lab = { version = "0.7.0", path = "crates/ophydra-lab" }
+ophydra-conformance = { version = "0.7.0", path = "crates/ophydra-conformance" }
+ophydra-report = { version = "0.7.0", path = "crates/ophydra-report" }
+ophydra-store = { version = "0.7.0", path = "crates/ophydra-store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

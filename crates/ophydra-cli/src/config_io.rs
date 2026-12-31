@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use ophydra_core::config::{AuditConfig, CompiledConfig, ConfigIssue};
+use ophydra_core::models::ExecutionMode;
 use ophydra_engine::AdapterRegistry;
 
 /// Reads a configuration file as UTF-8 text.
@@ -53,13 +54,62 @@ pub(crate) fn validate_text(
             format!("adapter `{}` is not registered", compiled.plan.adapter),
         )),
         Some(adapter) => {
+            let mut options_valid = vec![true; compiled.plan.targets.len()];
             for (index, target) in compiled.plan.targets.iter().enumerate() {
                 if let Err(error) = adapter.validate_config(&target.options) {
+                    options_valid[index] = false;
                     issues.push(ConfigIssue::new(
                         "adapter_options",
                         format!("targets[{index}].options"),
                         error.to_string(),
                     ));
+                }
+            }
+            let network_mode = compiled.policy.mode() == ExecutionMode::Network;
+            let network_access = adapter.metadata().capabilities.network_access;
+            if network_access != network_mode {
+                issues.push(ConfigIssue::new(
+                    "mode_mismatch",
+                    "adapter",
+                    format!(
+                        "adapter `{}` declares network_access={network_access} which is incompatible with `{}` mode",
+                        compiled.plan.adapter,
+                        compiled.policy.mode()
+                    ),
+                ));
+            } else if network_mode {
+                for (index, target) in compiled.plan.targets.iter().enumerate() {
+                    if !options_valid[index] {
+                        continue;
+                    }
+                    match adapter.network_target(&target.options) {
+                        Ok(Some(endpoint)) => {
+                            if let Err(violation) = compiled
+                                .policy
+                                .network_scope()
+                                .authorize_target(&endpoint)
+                            {
+                                issues.push(ConfigIssue::new(
+                                    "network_target_not_allowed",
+                                    "network_scope",
+                                    format!("target `{}`: {violation}", target.id),
+                                ));
+                            }
+                        }
+                        Ok(None) => issues.push(ConfigIssue::new(
+                            "network_target_missing",
+                            format!("targets[{index}].options"),
+                            format!(
+                                "network adapter did not declare a network endpoint for target `{}`",
+                                target.id
+                            ),
+                        )),
+                        Err(error) => issues.push(ConfigIssue::new(
+                            "adapter_options",
+                            format!("targets[{index}].options"),
+                            error.to_string(),
+                        )),
+                    }
                 }
             }
         }

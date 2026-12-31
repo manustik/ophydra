@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.6.x (local read-only API/dashboard/metrics, simulation-only) | Yes |
-| 0.5.x | Best effort; upgrade recommended |
-| 0.4.x and earlier | Unsupported |
+| 0.7.x (Phase 6C network runtime foundation; released binaries remain simulation-only) | Yes |
+| 0.6.x | Best effort; upgrade recommended |
+| 0.5.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -36,11 +36,13 @@ and release notes unless you prefer to stay anonymous.
 
 ## Scope
 
-Current releases are deterministic, in-process simulation tools. They perform
-no outbound network access and handle no real credentials. The Phase 6 live
-mode design (ADR 0010/0011/0014) is accepted but not implemented yet; once live
-mode ships, scope/credential/pacing findings are in scope as described below.
-In scope:
+Current CLI/package releases are deterministic, in-process simulation tools.
+They perform no outbound network access and handle no real credentials. The
+Phase 6 live mode design (ADR 0010/0011/0014) is accepted; Phase 6C adds the
+unlinked `ophydra-net` TCP runtime crate plus network-mode configuration,
+policy and scheduler enforcement, while TLS/adapters/credentials remain
+pending. Once live mode ships, scope/credential/pacing findings are in scope as
+described below. In scope:
 
 - bypassing `ScopePolicy` authorization (allowlist/default-deny) or execution
   budgets;
@@ -167,12 +169,15 @@ Out of scope:
   it makes no outbound connections and has no TLS or authentication because it
   is not reachable off-host. ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory policy) are
-  accepted as the Phase 6 design; the Phase 6B local lab (`lab/`, synthetic
-  loopback-only Compose services) is delivered, but no live adapters, outbound
-  network/TLS code or real credential handling have landed yet; current release
-  binaries remain simulation-only. ADR 0012 Stages 2–3 plugins remain Proposed
-  and inactive. Live activation requires each adapter's review, loopback-only
-  tests, `cargo-deny`, MSRV and updated threat-model checks.
+  accepted as the Phase 6 design; Phase 6B delivered the local lab (`lab/`,
+  synthetic loopback-only Compose services) and Phase 6C delivered the
+  `ExecutionMode::Network` configuration/policy gates, engine scope/pacing/
+  circuit-breaker enforcement and the unlinked `ophydra-net` TCP runtime.
+  No live adapters, TLS code, credential handling or CLI network registration
+  have landed yet; current release binaries remain simulation-only. ADR 0012
+  Stages 2–3 plugins remain Proposed and inactive. Live activation requires
+  each adapter's review, loopback-only tests, `cargo-deny`, MSRV and updated
+  threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

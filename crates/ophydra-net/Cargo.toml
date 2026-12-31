@@ -1,0 +1,19 @@
+[package]
+name = "ophydra-net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Network runtime for Ophydra live adapters (Phase 6)"
+readme = "../../README.md"
+publish = false
+
+[dependencies]
+ophydra-core.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

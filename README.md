@@ -15,9 +15,11 @@ code, comments or tests are used.
 > no credential guessing and attempts no real-world authentication. The
 > optional `ophydra serve` command opens a loopback-only, read-only local HTTP
 > listener for the dashboard, API and metrics. The Phase 6 live-mode design
-> (ADR 0010/0011/0014) is accepted but not implemented yet; bundled password
-> dictionaries/credential lists, automatic downloads, lockout-avoidance,
-> stealth and proxy rotation remain excluded.
+> (ADR 0010/0011/0014) is accepted and Phase 6C provides the unlinked network
+> runtime foundation, but no live adapter, TLS code or credential engine is
+> linked into releases yet; bundled password dictionaries/credential lists,
+> automatic downloads, lockout-avoidance, stealth and proxy rotation remain
+> excluded.
 
 ## What works today
 
@@ -39,8 +41,8 @@ code, comments or tests are used.
   restrictive CSP and CSV formula-injection mitigation.
 - Adapter contract v2 metadata (interface version, transport, authentication,
   determinism, risk, check modes, config schema version) enforced by the engine
-  and `ophydra-conformance` (ADR 0009), plus the inert default-deny network
-  scope data model for future policy v2 (no network code).
+  and `ophydra-conformance` (ADR 0009); the default-deny network scope model is
+  wired into Phase 6C network-mode gates/enforcement.
 - Adapter author kit (`ophydra-conformance` re-exports + `simulated_metadata`),
   guide [`docs/adapters.md`](docs/adapters.md) and a complete external simulated
   adapter example (`examples/custom-adapter`, not published, not linked into the
@@ -53,15 +55,23 @@ code, comments or tests are used.
   audit execution over HTTP.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
-- **Phase 6 live-mode design accepted (not yet implemented):** ADR 0010
-  (authorization/scope gate), ADR 0011 (`rustls` TLS) and ADR 0014 (user-supplied
-  streaming credentials, pacing/lockout safety, static `ophydra-net` crate and
-  local Hydra comparison lab). Current release binaries remain simulation-only
-  until the Phase 6 implementation and adapter reviews land.
+- **Phase 6 live-mode foundation (Phase 6C delivered; adapters/TLS/credentials
+  pending):** ADR 0010 (authorization/scope gate), ADR 0011 (`rustls` TLS) and
+  ADR 0014 (user-supplied streaming credentials, pacing/lockout safety, static
+  `ophydra-net` crate and local Hydra comparison lab). Current release binaries
+  remain simulation-only until the Phase 6 implementation and adapter reviews
+  land.
 - **Phase 6B local test lab (`lab/`):** Docker Compose services for HTTP Basic,
   HTTP form (GET/POST) and SSH with synthetic credentials, loopback-only host
   ports, a smoke script and an optional official `vanhauser/hydra` container for
   manual comparison; no live Ophydra adapter code yet.
+- **Phase 6C network runtime foundation:** `ExecutionMode::Network` gated by
+  `[authorization] confirmed = true`, non-empty `[network_scope]` and CLI
+  `--authorized`; engine mode/scope validation and per-endpoint pacing/
+  rate-limit circuit breaker; `ophydra-net` crate with scope-checked resolution
+  and cancel-safe TCP connect. The crate is not linked into the CLI binary yet;
+  live adapters/TLS/credentials remain Phase 6D–6E work and current releases
+  stay simulation-only.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
   contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
   CI jobs.
@@ -143,7 +153,7 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra --help` | Usage, options and exit codes. |
 | `ophydra version` | Version, commit, target triple and build profile. |
 | `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. No execution. |
-| `ophydra run <FILE>` | Validates and executes a laboratory configuration through the engine and saves it to history. |
+| `ophydra run <FILE>` | Validates and executes a configuration through the engine and saves it to history; gated network mode requires `--authorized` and a registered live adapter. |
 | `ophydra demo` | Built-in deterministic simulation across every scenario, saved to history. |
 | `ophydra history list [--limit N]` | List recent stored runs (human table or JSON). |
 | `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
@@ -212,8 +222,11 @@ Tagged releases (`v*`) are built from the tagged commit by
 
 `examples/lab.toml` declares the simulator adapter, a laboratory policy with an
 explicit target allowlist, an execution budget and seven synthetic targets.
-The schema rejects unknown fields and any mode other than `laboratory`.
-See [`docs/architecture.md`](docs/architecture.md#configuration-model) for the
+The schema rejects unknown fields and accepts `laboratory` (default) and gated
+`network` mode; network mode requires `[authorization] confirmed = true`, a
+non-empty `[network_scope]`, `--authorized`, and a live adapter (not yet linked
+into the CLI). See
+[`docs/architecture.md`](docs/architecture.md#configuration-model) for the
 full schema and validation order.
 
 ## Workspace layout
@@ -247,6 +260,7 @@ ophydra/
     ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
     ├── ophydra-report/        JSON, CSV and self-contained HTML report renderers
     ├── ophydra-store/         versioned SQLite audit history and migrations
+    ├── ophydra-net/           Phase 6C network runtime (unlinked from CLI; publish = false)
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
@@ -256,8 +270,10 @@ is accepted and implemented in v0.5.0. ADR 0013 (loopback-only, read-only local
 API/dashboard/metrics) is accepted and implemented in v0.6.0. The Phase 6 live
 mode decisions are accepted as design only: ADR 0010 (authorization/scope gate),
 ADR 0011 (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory
-policy). No live adapter, outbound network/TLS code, credential handling or
-`ophydra-net` crate is implemented yet. ADR 0012 Stages 2–3 (manifest discovery,
+policy). Phase 6C implements the network-mode config/policy gates, engine
+scope/pacing/circuit-breaker enforcement and the unlinked `ophydra-net` TCP
+runtime; no live adapter, TLS code, credential handling or CLI network
+registration is implemented yet. ADR 0012 Stages 2–3 (manifest discovery,
 out-of-process plugins, optional WASM) remain **Proposed** and inactive; dynamic
 plugin loading is rejected.
 

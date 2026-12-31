@@ -1,6 +1,6 @@
 # ADR 0014: Live credential, pacing and laboratory policy
 
-- **Status:** Accepted decision package for Phase 6 — implementation pending; current releases remain simulation-only
+- **Status:** Accepted decision package for Phase 6 — Phase 6C foundation (runtime, pacing, circuit breaker, network gates) delivered in v0.7.0; credentials/adapters/TLS remain pending and current release binaries remain simulation-only
 - **Date:** 2026-12-31
 - **Phase:** 6 (Live auditing)
 
@@ -142,8 +142,11 @@ Follow ADR 0010:
    updated (delivered).
 2. **6B — Local lab:** Compose lab for HTTP/SSH, synthetic credentials and
    optional Hydra client (delivered under `lab/`).
-3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
-   enforcement in policy/engine, budgets/pacing/circuit breaker.
+3. **6C — Network runtime** (delivered in v0.7.0): `ophydra-net` (`publish =
+   false`, unlinked from CLI) with scope-checked resolution and cancel-safe TCP
+   connect, `ExecutionMode::Network`, authorization/scope config gates, engine
+   mode/scope validation, per-endpoint pacing and `rate_limited` circuit
+   breaker.
 4. **6D — First adapters:** HTTP (Basic/Form GET/POST) and SSH with
    conformance, local tests and classification review.
 5. **6E — Credential engine and CLI:** streaming credential sources, `run`

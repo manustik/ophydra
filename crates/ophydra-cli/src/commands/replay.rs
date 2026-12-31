@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use ophydra_core::ids::AuditRunId;
+use ophydra_core::models::ExecutionMode;
 use ophydra_store::RunSource;
 
 use crate::bootstrap::build_registry;
@@ -41,6 +42,11 @@ pub async fn run(
             bail!("stored configuration for run `{run_id}` is no longer valid: {details}");
         }
     };
+    if compiled.policy.mode() == ExecutionMode::Network {
+        bail!(
+            "network/live runs cannot be replayed; re-run the configuration explicitly with credentials"
+        );
+    }
     let persist = PersistOptions {
         db_path: resolve_db_path(db),
         source: RunSource::Replay,

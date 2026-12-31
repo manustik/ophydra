@@ -20,6 +20,8 @@ pub enum ErrorCategory {
     PolicyDenied,
     /// An execution budget was exhausted.
     BudgetExhausted,
+    /// The target service reported a rate limit or account lockout signal.
+    RateLimited,
     /// An attempt or the whole run exceeded its deadline.
     Timeout,
     /// The target or service is unavailable.
@@ -40,6 +42,7 @@ impl ErrorCategory {
             Self::Configuration => "configuration",
             Self::PolicyDenied => "policy_denied",
             Self::BudgetExhausted => "budget_exhausted",
+            Self::RateLimited => "rate_limited",
             Self::Timeout => "timeout",
             Self::Unavailable => "unavailable",
             Self::Protocol => "protocol",
@@ -100,6 +103,12 @@ impl AdapterError {
         Self::new(ErrorCategory::Timeout, message)
     }
 
+    /// Creates a rate-limit/lockout error.
+    #[must_use]
+    pub fn rate_limited(message: impl AsRef<str>) -> Self {
+        Self::new(ErrorCategory::RateLimited, message)
+    }
+
     /// Creates an unavailable-service error.
     #[must_use]
     pub fn unavailable(message: impl AsRef<str>) -> Self {
@@ -141,5 +150,8 @@ mod tests {
     fn error_categories_serialize_as_snake_case() {
         let json = serde_json::to_string(&ErrorCategory::PolicyDenied).expect("serializes");
         assert_eq!(json, "\"policy_denied\"");
+        let json = serde_json::to_string(&ErrorCategory::RateLimited).expect("serializes");
+        assert_eq!(json, "\"rate_limited\"");
+        assert_eq!(ErrorCategory::RateLimited.as_str(), "rate_limited");
     }
 }

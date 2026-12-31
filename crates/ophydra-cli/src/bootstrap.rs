@@ -8,8 +8,9 @@ use ophydra_lab::SimulatedAuthAdapter;
 
 /// Builds the registry with the adapters linked into this binary.
 ///
-/// Milestone 1 registers only the deterministic simulator. Live protocol
-/// adapters must not be added without a separate security review.
+/// Current release binaries register only the deterministic simulator. Live
+/// built-in adapters from `ophydra-net` will be registered in Phase 6D after
+/// their per-adapter review (ADR 0010).
 pub fn build_registry() -> anyhow::Result<AdapterRegistry> {
     let mut registry = AdapterRegistry::new();
     registry

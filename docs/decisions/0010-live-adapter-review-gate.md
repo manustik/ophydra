@@ -1,6 +1,6 @@
 # ADR 0010: Live adapter security and authorization review gate
 
-- **Status:** Accepted as the Phase 6 security and authorization design; implementation pending — current releases remain simulation-only
+- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the config/policy/engine/scheduler foundation — live adapters remain pending and current release binaries remain simulation-only
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 - **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`,
@@ -198,3 +198,24 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
   probing remain prohibited.
 - The gate is deliberately conservative because authorization and
   classification mistakes in this domain have real-world consequences.
+
+## Implementation notes (v0.7.0 — Phase 6C foundation)
+
+- `ExecutionMode::Network`, top-level `[authorization]` (`confirmed`, optional
+  non-secret `reference`) and `[network_scope]` (default `min_interval_ms =
+  1000`, grants validated, range `0..=60000`) are implemented in
+  `ophydra-core`.
+- `ScopePolicy` requires confirmed authorization, a non-empty scope and
+  `max_concurrency <= 64` in network mode, carries the authorized
+  `NetworkScope` into `AuthorizedPlan`, and exposes target/endpoint
+  authorization.
+- `ProtocolAdapter::network_target(options)` defaults to `None` for simulated
+  adapters; live adapters must return a validated `NetworkTarget`.
+- `ophydra-engine` rejects lab/network capability mismatches, missing
+  endpoints and out-of-scope endpoints during validation, revalidates scope
+  before each attempt, serializes per endpoint, enforces `min_interval_ms`, and
+  opens a per-endpoint circuit breaker on `ErrorCategory::RateLimited`.
+- CLI `run` requires `--authorized` for network mode; `config validate` checks
+  mode/endpoint compatibility without connecting; replay of network runs is
+  rejected. No live adapter is registered in CLI binaries yet and
+  `ophydra-net` is not linked into them.

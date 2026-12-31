@@ -84,9 +84,16 @@ Issue codes:
 | `empty_targets` | `targets` | No targets declared. |
 | `duplicate_target` | `targets[i].id` | Same target id declared more than once. |
 | `invalid_label` | `targets[i].label` | Empty, too long or control characters. |
-| `invalid_budget` | `budget` | Zero or otherwise invalid budget value. |
+| `invalid_budget` | `budget` / `budget.max_concurrency` | Zero/invalid budget value, or network-mode `max_concurrency` above 64. |
+| `unexpected_network_config` | `authorization` / `network_scope` | Network sections present while `policy.mode = "laboratory"`. |
+| `invalid_authorization_reference` | `authorization.reference` | Empty, too long, or control characters in the optional reference. |
 | `target_not_allowed` | `policy.allowed_targets` | Target missing from allowlist (default-deny, including empty allowlist). |
 | `attempt_budget_exceeded` | `budget.max_attempts` | Plan needs more attempts than allowed. |
+| `authorization_required` | `authorization.confirmed` | Network mode requires `[authorization] confirmed = true`. |
+| `network_scope_required` | `network_scope.grants` | Network mode requires a non-empty `[network_scope]`. |
+| `network_target_not_allowed` | `network_scope` | A target endpoint is outside the configured network scope. |
+| `mode_mismatch` | `adapter` | Adapter `network_access` capability does not match `policy.mode`. |
+| `network_target_missing` | `targets[i].options` | A network-mode adapter did not declare a target endpoint. |
 | `unknown_adapter` | `adapter` | Adapter id is not registered in this binary. |
 | `adapter_options` | `targets[i].options` | Adapter rejected the target options. |
 
@@ -134,14 +141,14 @@ has one entry per target).
 | `findings` | array | One entry per target, in plan order. |
 | `findings[].target` | string | Target id. |
 | `findings[].outcome` | string | `passed`, `failed`, `inconclusive`, `skipped`, `not_applicable`. |
-| `findings[].error_category` | string or null | `configuration`, `policy_denied`, `budget_exhausted`, `timeout`, `unavailable`, `protocol`, `cancelled`, `internal`. |
+| `findings[].error_category` | string or null | `configuration`, `policy_denied`, `budget_exhausted`, `rate_limited`, `timeout`, `unavailable`, `protocol`, `cancelled`, `internal`. |
 | `findings[].detail` | string | Sanitized explanation. |
 | `summary` | object | Counts by outcome; `total` equals `findings.len()`. |
 
 Classification rules for errors (never `passed` or `failed`):
 
-- `configuration`, `policy_denied`, `budget_exhausted`, `cancelled` →
-  `skipped`;
+- `configuration`, `policy_denied`, `budget_exhausted`, `rate_limited`,
+  `cancelled` → `skipped`;
 - `timeout`, `unavailable`, `protocol`, `internal` → `inconclusive`.
 
 Cancellation and deadline handling:

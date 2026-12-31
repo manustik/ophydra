@@ -1,7 +1,7 @@
 //! Integration tests for the execution engine.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -14,6 +14,9 @@ use ophydra_core::models::{
     SUPPORTED_ADAPTER_INTERFACE_VERSION, TargetDescriptor, TargetLabel, TransportKind,
 };
 use ophydra_core::policy::{PolicyViolation, ScopePolicy};
+use ophydra_core::scope::{
+    HostPattern, NetworkGrant, NetworkScope, NetworkTarget, NetworkTransport, PortRange,
+};
 use ophydra_core::state::ExecutionStatus;
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
 use ophydra_engine::{AdapterRegistry, Engine, EngineError, RunControl};
@@ -737,4 +740,435 @@ async fn repeated_runs_are_deterministic() {
             .collect()
     };
     assert_eq!(kinds(&sink_a), kinds(&sink_b));
+}
+
+#[derive(Debug)]
+struct NetworkAdapter {
+    metadata: AdapterMetadata,
+    delay: Duration,
+    calls: AtomicUsize,
+    call_log: Mutex<Vec<(String, tokio::time::Instant)>>,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
+}
+
+impl NetworkAdapter {
+    fn new(delay: Duration) -> Self {
+        Self {
+            metadata: AdapterMetadata {
+                id: AdapterId::new("network-test").expect("valid adapter id"),
+                name: "Network test adapter".to_owned(),
+                version: "0.1.0-test".to_owned(),
+                interface_version: SUPPORTED_ADAPTER_INTERFACE_VERSION,
+                description: "Loopback-only network mode test adapter".to_owned(),
+                capabilities: AdapterCapabilities {
+                    simulated: false,
+                    network_access: true,
+                    transport: TransportKind::Tcp,
+                    authentication: vec![AuthMechanism::Password],
+                    config_schema_version: 1,
+                    determinism: Determinism::Deterministic,
+                    risk: RiskProfile {
+                        account_lockout_possible: true,
+                        rate_limit_sensitive: true,
+                        destructive_actions: false,
+                    },
+                    check_modes: vec![CheckMode::CredentialValidation],
+                },
+            },
+            delay,
+            calls: AtomicUsize::new(0),
+            call_log: Mutex::new(Vec::new()),
+            active: AtomicUsize::new(0),
+            max_active: AtomicUsize::new(0),
+        }
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    fn call_log(&self) -> Vec<(String, tokio::time::Instant)> {
+        self.call_log.lock().expect("call log lock").clone()
+    }
+
+    fn max_active(&self) -> usize {
+        self.max_active.load(Ordering::SeqCst)
+    }
+}
+
+fn network_options(options: &AdapterOptions) -> Result<(NetworkTarget, String), AdapterError> {
+    let host = options
+        .get("host")
+        .and_then(Value::as_str)
+        .ok_or_else(|| AdapterError::configuration("host option is required"))?;
+    let port = options
+        .get("port")
+        .and_then(Value::as_u64)
+        .and_then(|raw| u16::try_from(raw).ok())
+        .filter(|port| *port != 0)
+        .ok_or_else(|| AdapterError::configuration("port option must be 1..=65535"))?;
+    let target = NetworkTarget::new(host, port, NetworkTransport::Tcp)
+        .map_err(|error| AdapterError::configuration(error.to_string()))?;
+    let behavior = options
+        .get("behavior")
+        .and_then(Value::as_str)
+        .unwrap_or("pass")
+        .to_owned();
+    Ok((target, behavior))
+}
+
+#[async_trait]
+impl ProtocolAdapter for NetworkAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, options: &AdapterOptions) -> Result<(), AdapterError> {
+        network_options(options).map(|_| ())
+    }
+
+    fn network_target(
+        &self,
+        options: &AdapterOptions,
+    ) -> Result<Option<NetworkTarget>, AdapterError> {
+        let (target, behavior) = network_options(options)?;
+        if behavior == "missing_endpoint" {
+            Ok(None)
+        } else {
+            Ok(Some(target))
+        }
+    }
+
+    async fn check(&self, _context: &ExecutionContext, request: CheckRequest) -> CheckResponse {
+        let Ok((_, behavior)) = network_options(&request.options) else {
+            return CheckResponse::error(AdapterError::configuration("invalid network options"));
+        };
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let now = tokio::time::Instant::now();
+        self.call_log
+            .lock()
+            .expect("call log lock")
+            .push((request.target.as_str().to_owned(), now));
+        let current = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_active.fetch_max(current, Ordering::SeqCst);
+        if !self.delay.is_zero() {
+            tokio::time::sleep(self.delay).await;
+        }
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        if behavior == "rate_limited" {
+            CheckResponse::error(AdapterError::rate_limited("synthetic rate limit response"))
+        } else {
+            CheckResponse::outcome(CheckOutcome::Passed, "synthetic network check passed")
+        }
+    }
+}
+
+fn network_grant(host: &str, port: u16) -> NetworkGrant {
+    NetworkGrant::new(
+        HostPattern::parse(host).expect("valid host pattern"),
+        vec![PortRange::parse(&port.to_string()).expect("valid port")],
+        vec![NetworkTransport::Tcp],
+    )
+    .expect("valid grant")
+}
+
+fn network_scope(grants: Vec<NetworkGrant>, min_interval_ms: u64) -> NetworkScope {
+    NetworkScope::new(grants, min_interval_ms).expect("valid scope")
+}
+
+fn network_policy_for(
+    plan: &AuditPlan,
+    scope: NetworkScope,
+    max_attempts: u32,
+    max_concurrency: u32,
+    attempt_timeout_ms: u64,
+    run_timeout_ms: u64,
+) -> ScopePolicy {
+    let budget = ExecutionBudget::new(
+        max_attempts,
+        max_concurrency,
+        Duration::from_millis(attempt_timeout_ms),
+        Duration::from_millis(run_timeout_ms),
+    )
+    .expect("valid test budget");
+    ScopePolicy::new(
+        ExecutionMode::Network,
+        budget,
+        plan.targets.iter().map(|target| target.id.clone()),
+    )
+    .with_network_authorization(true)
+    .with_network_scope(scope)
+}
+
+#[tokio::test]
+async fn network_mode_enforces_scope_capabilities_and_endpoints() {
+    let adapter = Arc::new(NetworkAdapter::new(Duration::ZERO));
+    let engine = engine_with(adapter.clone());
+    let authorized_plan = plan(
+        "network-test",
+        vec![target(
+            "net-1",
+            json!({ "host": "127.0.0.1", "port": 8080 }),
+        )],
+    );
+    let policy = network_policy_for(
+        &authorized_plan,
+        network_scope(vec![network_grant("127.0.0.1", 8080)], 0),
+        1,
+        1,
+        500,
+        2_000,
+    );
+    let result = engine
+        .run(
+            &authorized_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect("authorized network target runs");
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Passed);
+    assert_eq!(adapter.calls(), 1);
+
+    let denied_plan = plan(
+        "network-test",
+        vec![target(
+            "net-1",
+            json!({ "host": "127.0.0.1", "port": 8081 }),
+        )],
+    );
+    let denied_policy = network_policy_for(
+        &denied_plan,
+        network_scope(vec![network_grant("127.0.0.1", 8080)], 0),
+        1,
+        1,
+        500,
+        2_000,
+    );
+    let sink = CollectingSink::new();
+    let error = engine
+        .run(&denied_plan, &denied_policy, &RunControl::new(), &sink)
+        .await
+        .expect_err("out-of-scope target is denied");
+    assert!(matches!(
+        error,
+        EngineError::Policy(PolicyViolation::NetworkTargetNotAllowed { .. })
+    ));
+    assert_eq!(adapter.calls(), 1, "denied target must not execute");
+    assert_eq!(
+        sink.snapshot().last().map(|event| event.kind),
+        Some(EventKind::ValidationFailed)
+    );
+
+    let missing_plan = plan(
+        "network-test",
+        vec![target(
+            "net-missing",
+            json!({ "host": "127.0.0.1", "port": 8080, "behavior": "missing_endpoint" }),
+        )],
+    );
+    let missing_policy = network_policy_for(
+        &missing_plan,
+        network_scope(vec![network_grant("127.0.0.1", 8080)], 0),
+        1,
+        1,
+        500,
+        2_000,
+    );
+    let error = engine
+        .run(
+            &missing_plan,
+            &missing_policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect_err("missing endpoint is rejected");
+    assert!(matches!(error, EngineError::NetworkTargetMissing { .. }));
+
+    let lab_engine = engine_with_simulator();
+    let lab_plan = plan(
+        "simulator",
+        vec![target("lab-1", json!({ "scenario": "accepted" }))],
+    );
+    let wrong_mode = network_policy_for(
+        &lab_plan,
+        network_scope(vec![network_grant("127.0.0.1", 8080)], 0),
+        1,
+        1,
+        500,
+        2_000,
+    );
+    let error = lab_engine
+        .run(
+            &lab_plan,
+            &wrong_mode,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect_err("simulated adapter cannot run in network mode");
+    assert!(matches!(error, EngineError::AdapterModeMismatch { .. }));
+
+    let lab_policy = policy_for(&denied_plan, 1, 1, 500, 2_000);
+    let error = engine
+        .run(
+            &denied_plan,
+            &lab_policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect_err("network adapter cannot run in laboratory mode");
+    assert!(matches!(error, EngineError::AdapterModeMismatch { .. }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn network_mode_serializes_per_endpoint_and_spaces_attempts() {
+    let adapter = Arc::new(NetworkAdapter::new(Duration::from_millis(10)));
+    let engine = engine_with(adapter.clone());
+    let paced_plan = plan(
+        "network-test",
+        vec![
+            target("net-1", json!({ "host": "127.0.0.1", "port": 8080 })),
+            target("net-2", json!({ "host": "127.0.0.1", "port": 8080 })),
+        ],
+    );
+    let policy = network_policy_for(
+        &paced_plan,
+        network_scope(vec![network_grant("127.0.0.1", 8080)], 100),
+        2,
+        4,
+        1_000,
+        5_000,
+    );
+    let result = engine
+        .run(
+            &paced_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect("paced network run completes");
+    assert_eq!(result.summary.passed, 2);
+    assert_eq!(adapter.calls(), 2);
+    assert_eq!(adapter.max_active(), 1, "endpoint attempts are serialized");
+    let log = adapter.call_log();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0].0, "net-1");
+    assert_eq!(log[1].0, "net-2");
+    assert!(
+        log[1].1.duration_since(log[0].1) >= Duration::from_millis(100),
+        "min_interval_ms must space attempts on the same endpoint: {:?}",
+        log[1].1.duration_since(log[0].1)
+    );
+
+    let parallel_adapter = Arc::new(NetworkAdapter::new(Duration::from_millis(50)));
+    let parallel_engine = engine_with(parallel_adapter.clone());
+    let parallel_plan = plan(
+        "network-test",
+        vec![
+            target("net-a", json!({ "host": "127.0.0.1", "port": 8081 })),
+            target("net-b", json!({ "host": "127.0.0.1", "port": 8082 })),
+        ],
+    );
+    let parallel_policy = network_policy_for(
+        &parallel_plan,
+        network_scope(
+            vec![
+                network_grant("127.0.0.1", 8081),
+                network_grant("127.0.0.1", 8082),
+            ],
+            0,
+        ),
+        2,
+        2,
+        1_000,
+        5_000,
+    );
+    let result = parallel_engine
+        .run(
+            &parallel_plan,
+            &parallel_policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect("parallel distinct endpoints complete");
+    assert_eq!(result.summary.passed, 2);
+    assert_eq!(
+        parallel_adapter.max_active(),
+        2,
+        "different endpoints can run within global concurrency"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn rate_limit_opens_circuit_breaker_for_the_endpoint() {
+    let adapter = Arc::new(NetworkAdapter::new(Duration::ZERO));
+    let engine = engine_with(adapter.clone());
+    let breaker_plan = plan(
+        "network-test",
+        vec![
+            target(
+                "a1",
+                json!({ "host": "127.0.0.1", "port": 8080, "behavior": "rate_limited" }),
+            ),
+            target("a2", json!({ "host": "127.0.0.1", "port": 8080 })),
+            target("b1", json!({ "host": "127.0.0.1", "port": 8081 })),
+        ],
+    );
+    let policy = network_policy_for(
+        &breaker_plan,
+        network_scope(
+            vec![
+                network_grant("127.0.0.1", 8080),
+                network_grant("127.0.0.1", 8081),
+            ],
+            0,
+        ),
+        3,
+        2,
+        1_000,
+        5_000,
+    );
+    let result = engine
+        .run(
+            &breaker_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+        )
+        .await
+        .expect("run completes with circuit breaker");
+    assert_eq!(result.status, ExecutionStatus::Completed);
+    assert_eq!(result.findings.len(), 3);
+
+    assert_eq!(result.findings[0].target.as_str(), "a1");
+    assert_eq!(result.findings[0].outcome, CheckOutcome::Skipped);
+    assert_eq!(
+        result.findings[0].error_category,
+        Some(ErrorCategory::RateLimited)
+    );
+    assert_eq!(result.findings[1].target.as_str(), "a2");
+    assert_eq!(result.findings[1].outcome, CheckOutcome::Skipped);
+    assert_eq!(
+        result.findings[1].error_category,
+        Some(ErrorCategory::RateLimited)
+    );
+    assert!(result.findings[1].detail.contains("circuit breaker"));
+    assert_eq!(result.findings[2].target.as_str(), "b1");
+    assert_eq!(result.findings[2].outcome, CheckOutcome::Passed);
+
+    let called: Vec<String> = adapter
+        .call_log()
+        .into_iter()
+        .map(|(target, _)| target)
+        .collect();
+    assert_eq!(called, vec!["a1", "b1"]);
+    assert_eq!(adapter.calls(), 2);
 }

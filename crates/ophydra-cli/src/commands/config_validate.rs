@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ophydra_core::config::{CompiledConfig, ConfigIssue};
+use ophydra_core::models::ExecutionMode;
 use serde::Serialize;
 
 use crate::bootstrap::build_registry;
@@ -28,6 +29,7 @@ pub fn run(path: &Path, format: OutputFormat) -> anyhow::Result<ExitCode> {
 
     match outcome {
         Ok(compiled) => {
+            print_network_warnings(&compiled);
             print_valid_config(path, &compiled, format)?;
             Ok(ExitCode::from(exit::SUCCESS))
         }
@@ -35,6 +37,16 @@ pub fn run(path: &Path, format: OutputFormat) -> anyhow::Result<ExitCode> {
             print_invalid_config(path, &issues, format)?;
             Ok(ExitCode::from(exit::INVALID_CONFIG))
         }
+    }
+}
+
+pub(crate) fn print_network_warnings(compiled: &CompiledConfig) {
+    if compiled.policy.mode() == ExecutionMode::Network
+        && compiled.policy.network_scope().min_interval_ms() < 100
+    {
+        eprintln!(
+            "warning: network_scope.min_interval_ms is below 100 ms; this is intended for local laboratory/benchmark use only"
+        );
     }
 }
 
@@ -52,8 +64,9 @@ pub(crate) fn print_valid_config(
         OutputFormat::Human => {
             println!("OK: {} is valid", report.path);
             println!(
-                "  adapter={} targets={} allowed_targets={} max_attempts={} max_concurrency={}",
+                "  adapter={} mode={} targets={} allowed_targets={} max_attempts={} max_concurrency={}",
                 compiled.plan.adapter,
+                compiled.policy.mode(),
                 compiled.plan.targets.len(),
                 compiled.policy.allowed_targets().len(),
                 compiled.policy.budget().max_attempts(),

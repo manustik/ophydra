@@ -127,6 +127,7 @@
                 "configuration",
                 "policy_denied",
                 "budget_exhausted",
+                "rate_limited",
                 "timeout",
                 "unavailable",
                 "protocol",

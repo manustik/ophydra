@@ -76,14 +76,16 @@ external targets, persistence, API, dashboard, plugin loading.
 
 - ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
   only).
-- ADR 0010: **Accepted as live authorization/scope gate design**; Phase 6
-  implementation pending; current releases remain simulation-only.
-- ADR 0011: **Accepted as `rustls` design**; Phase 6 implementation pending.
-- ADR 0014: **Accepted as credential, pacing and laboratory policy**; Phase 6
-  implementation pending.
-- ADR 0012 Stages 2–3: Proposed; no dynamic plugin loading active.
+- ADR 0010: **Accepted as live authorization/scope gate design**; Phase 6C
+  implements network mode config/policy gates and engine scope enforcement;
+  live adapters are still pending.
+- ADR 0011: **Accepted as `rustls` design**; implementation pending Phase 6D.
+- ADR 0014: **Accepted as credential, pacing and laboratory policy**; Phase 6C
+  implements pacing and rate-limit circuit breaker; credential handling is
+  pending Phase 6E.
+- ADR 0012 Stages 2-3: Proposed; no dynamic plugin loading active.
 - Current release binaries still contain no live adapters, outbound network/TLS
-  code or real credential handling.
+  code or real credential handling; `ophydra-net` is not linked into the CLI.
 
 ## Phase 3 — Persistence and reporting (v0.3.0, delivered)
 
@@ -140,10 +142,10 @@ usage feedback.
   - OpenTelemetry integration and additional metrics.
   - Containerized test environments.
 
-## Phase 6 — Live auditing (design accepted, implementation pending)
+## Phase 6 - Live auditing (Phase 6C foundation delivered; adapters/TLS/credentials pending)
 
-Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); **no live code in
-current releases**:
+Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); **current release
+binaries remain simulation-only and do not link `ophydra-net`**:
 
 - **Authorization and scope:** `mode = "network"` requires
   `[authorization] confirmed = true`, a non-empty `[network_scope]` (hosts/CIDRs,
@@ -178,10 +180,14 @@ Implementation order:
 2. **6B — Local lab** (delivered): `lab/` Compose services for HTTP Basic/Form
    (GET/POST) and SSH with synthetic credentials, loopback ports, smoke script
    and optional Hydra client profile.
-3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
-   enforcement, budgets/pacing/circuit breaker.
-4. **6D — Wave 1 adapters:** HTTP (Basic/Form GET/POST) and SSH with
-   conformance, classification tests and lockout/cancellation tests.
+3. **6C — Network runtime** (delivered in v0.7.0): `ophydra-net` scope-checked
+   resolver + cancel-safe TCP connector, `ExecutionMode::Network`, config
+   `[authorization]`/`[network_scope]` gates, engine mode/scope validation and
+   per-endpoint pacing + `rate_limited` circuit breaker. TLS/adapters/credentials
+   remain 6D–6E.
+4. **6D — Wave 1 adapters:** `rustls` TLS integration in `ophydra-net`, HTTP
+   (Basic/Form GET/POST) and SSH with conformance, classification tests and
+   lockout/cancellation tests (also registers built-in live adapters in CLI).
 5. **6E — Credential engine and CLI:** streaming sources, `--authorized`,
    redaction, `--show-credentials`, history behavior.
 6. **6F — Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs
