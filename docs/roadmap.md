@@ -114,14 +114,16 @@ usage feedback.
 
 ## Phase 5 — Operational tooling
 
-- **Phase 5A delivered in v0.6.0 (ADR 0013):** local, loopback-only and
-  read-only operational tooling:
+- **Phase 5A delivered in v0.6.0 (ADR 0013), extended in v0.6.1:** local,
+  loopback-only and read-only operational tooling:
   - `ophydra serve [--bind ADDR]` (default `127.0.0.1:7878`; non-loopback
     binds rejected with exit code `2`).
   - Server-rendered HTML dashboard (`/`) with inline CSS only, no JavaScript or
     external resources and escaped values.
-  - Read-only JSON API: `/api/health`, `/api/runs?limit=N`, `/api/runs/{id}`,
-    `/api/runs/{id}/report/{json|csv|html}` with structured error bodies.
+  - Read-only JSON API: `/api/health`, `/api/version`, `/api/capabilities`,
+    `/api/runs` (filters `status`/`source` and `limit`/`offset` pagination),
+    `/api/runs/{id}`, `/api/runs/{id}/report/{json|csv|html}` with structured
+    error bodies.
   - Prometheus text metrics (`/metrics`): build info, history schema version,
     total runs and runs by status.
   - Host-header allowlist against DNS rebinding, security headers/CSP, no CORS.

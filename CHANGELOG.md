@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-31
+
+Local read-only API usability release (no new write endpoints, dependencies or
+security-boundary changes).
+
+### Added
+
+- **`/api/runs` filters and pagination:** optional `status` (`created`,
+  `validating`, `running`, `completed`, `cancelled`, `timed_out`, `failed`)
+  and `source` (`demo`, `run`, `replay`) filters combine with logical AND;
+  optional `offset` (non-negative integer) extends `limit` (1–200, default
+  20). The response is now
+  `{"runs":[...],"total":N,"limit":L,"offset":O,"has_more":bool}` while the
+  `runs` array remains the same `RunSummary` shape. Unknown, duplicate and
+  malformed query parameters return structured `400` errors
+  (`invalid_query`, `invalid_limit`, `invalid_offset`, `invalid_status`,
+  `invalid_source`).
+- **`GET /api/version`** returns `{"name":"ophydra","version":"0.6.1",
+  "api_version":1}`.
+- **`GET /api/capabilities`** reports the API version, `read_only` and
+  `loopback_only` flags, endpoint list, report formats, allowed run filter
+  values and pagination bounds.
+- **`ophydra-store`:** `RunStore::count_runs_filtered` and
+  `RunStore::list_runs_filtered` for parameterized status/source filters and
+  offset pagination; `count_runs` and `list_runs` delegate to them.
+- **Tests:** store filtering/pagination coverage, HTTP tests for filters,
+  pagination metadata, invalid/duplicate/unknown query parameters,
+  `/api/version`, `/api/capabilities` and concurrent requests, plus expanded
+  real-socket end-to-end checks.
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.6.1`.
+- Documentation updated: `docs/json-output.md` local API contract,
+  `docs/threat-model.md` query validation, `docs/architecture.md`, ADR 0013
+  implementation notes, README and roadmap.
+
 ## [0.6.0] - 2026-12-30
 
 Phase 5A — local operational tooling (read-only, loopback-only; no remote
@@ -384,7 +421,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/manustik/ophydra/releases/tag/v0.6.1
 [0.6.0]: https://github.com/manustik/ophydra/releases/tag/v0.6.0
 [0.5.0]: https://github.com/manustik/ophydra/releases/tag/v0.5.0
 [0.4.2]: https://github.com/manustik/ophydra/releases/tag/v0.4.2

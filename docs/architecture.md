@@ -170,7 +170,7 @@ Binary `ophydra`, built with Clap.
 | `ophydra history show <RUN_ID>` | Shows a stored run (metadata plus result table, or `StoredRun` JSON including the configuration snapshot). |
 | `ophydra replay <RUN_ID>` | Re-validates the stored configuration snapshot through the same loader, policy and adapter validation, re-executes it and stores the new run with `source = replay` and `replayed_from`. |
 | `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Exports a stored result to stdout or a file. |
-| `ophydra serve [--bind ADDR]` | Runs the loopback-only, read-only local HTTP server (default `127.0.0.1:7878`; non-loopback rejected): HTML dashboard `/`, JSON API `/api/health`, `/api/runs`, `/api/runs/<RUN_ID>`, `/api/runs/<RUN_ID>/report/{json\|csv\|html}` and Prometheus `/metrics`. |
+| `ophydra serve [--bind ADDR]` | Runs the loopback-only, read-only local HTTP server (default `127.0.0.1:7878`; non-loopback rejected): HTML dashboard `/`, JSON API `/api/health`, `/api/version`, `/api/capabilities`, `/api/runs` (filtered/paginated), `/api/runs/<RUN_ID>`, `/api/runs/<RUN_ID>/report/{json\|csv\|html}` and Prometheus `/metrics`. |
 | `ophydra completions <SHELL>` | Prints shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Prints the generated roff man page. |
 
@@ -185,7 +185,7 @@ platform data directory (`%LOCALAPPDATA%\ophydra\ophydra.db`,
 `~/.local/share/ophydra/ophydra.db`). JSON Schemas for the outputs live in
 `docs/schema/` and are checked by contract tests.
 
-### Local operational API (v0.6.0, ADR 0013)
+### Local operational API (v0.6.0, extended in v0.6.1; ADR 0013)
 
 `ophydra serve` is implemented as a private module in `ophydra-cli`
 (`commands/serve.rs`) using `axum` 0.8 (HTTP/1, JSON, query and Tokio features
@@ -197,7 +197,11 @@ has only read-only GET routes, a strict `Host` check (`localhost`,
 endpoints. Responses carry `Content-Security-Policy`, `X-Content-Type-Options`,
 `X-Frame-Options`, `Referrer-Policy` and `Cache-Control` headers. The dashboard
 and HTML reports are self-contained with inline CSS, no scripts or external
-resources and escaped dynamic values. `/metrics` renders Prometheus text from
+resources and escaped dynamic values. `/api/runs` supports validated `status`
+and `source` filters plus `limit`/`offset` pagination with `total` and
+`has_more` metadata (backed by `RunStore::count_runs_filtered` and
+`list_runs_filtered`); `/api/version` and `/api/capabilities` describe the API
+and its read-only features. `/metrics` renders Prometheus text from
 `RunStore::count_runs`, `count_by_status` and `schema_version`. Ctrl+C performs
 a graceful shutdown. The API is documented in `docs/json-output.md` and the
 security analysis in `docs/threat-model.md`.
@@ -316,17 +320,20 @@ never-started targets, `skipped`/`cancelled` on cancellation.
   persistence with a per-process `OPHYDRA_DB` path or an explicit `--db`
   temporary database.
 - Local API tests: router-level unit tests in
-  `crates/ophydra-cli/src/commands/serve.rs` cover endpoints, errors, headers,
-  Host validation, dashboard escaping and metrics; `crates/ophydra-cli/tests/serve.rs`
-  runs the built binary on a real loopback socket and checks health, dashboard,
-  reports, metrics, Host rejection and 404 responses end to end.
+  `crates/ophydra-cli/src/commands/serve.rs` cover endpoints, filters and
+  pagination, capabilities, concurrent requests, errors, headers, Host
+  validation, dashboard escaping and metrics; `crates/ophydra-cli/tests/serve.rs`
+  runs the built binary on a real loopback socket and checks health, version,
+  capabilities, filtered listing, dashboard, reports, metrics, Host rejection
+  and 404 responses end to end.
 - External adapter example: `examples/custom-adapter` (`publish = false`) is a
   workspace member whose tests run `ophydra-conformance` and execute the
   external simulated adapter through `ophydra-engine::Engine` using only the
   public author kit (no core/engine changes). It is not linked into the default
   CLI binary.
 - Persistence tests: `crates/ophydra-store/tests/store.rs` cover round trips,
-  newest-first listing, duplicate ids, parent-directory creation, future
+  newest-first listing, filtered counting/listing, offset pagination,
+  duplicate ids, parent-directory creation, future
   schema rejection and corrupt-row handling.
 - Report tests: `crates/ophydra-report/tests/report.rs` cover JSON round trips,
   CSV quoting/formula neutralization and HTML escaping/CSP.

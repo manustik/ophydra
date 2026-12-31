@@ -245,9 +245,24 @@ impl RunStore {
 
     /// Number of stored runs.
     pub fn count_runs(&self) -> Result<u64, StoreError> {
-        let count: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM runs", [], |row| row.get(0))?;
+        self.count_runs_filtered(None, None)
+    }
+
+    /// Counts stored runs, optionally filtered by status and source.
+    pub fn count_runs_filtered(
+        &self,
+        status: Option<ExecutionStatus>,
+        source: Option<RunSource>,
+    ) -> Result<u64, StoreError> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM runs \
+             WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR source = ?2)",
+            params![
+                status.map(ExecutionStatus::as_str),
+                source.map(RunSource::as_str)
+            ],
+            |row| row.get(0),
+        )?;
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
@@ -333,25 +348,51 @@ impl RunStore {
 
     /// Lists stored runs newest first, up to `limit` entries.
     pub fn list_runs(&self, limit: u32) -> Result<Vec<RunSummary>, StoreError> {
+        self.list_runs_filtered(limit, 0, None, None)
+    }
+
+    /// Lists stored runs newest first, optionally filtered and paginated.
+    ///
+    /// `offset` skips the first matching rows after ordering newest first.
+    /// Entries written concurrently may shift offsets; callers that need a
+    /// stable snapshot should combine this with [`Self::count_runs_filtered`]
+    /// and retry on mismatch.
+    pub fn list_runs_filtered(
+        &self,
+        limit: u32,
+        offset: u32,
+        status: Option<ExecutionStatus>,
+        source: Option<RunSource>,
+    ) -> Result<Vec<RunSummary>, StoreError> {
         if limit == 0 {
             return Ok(Vec::new());
         }
         let mut statement = self.conn.prepare(
             "SELECT run_id, recorded_at_ns, adapter, status, source, replayed_from, result_json \
-             FROM runs ORDER BY recorded_at_ns DESC, rowid DESC LIMIT ?1",
+             FROM runs \
+             WHERE (?1 IS NULL OR status = ?1) AND (?2 IS NULL OR source = ?2) \
+             ORDER BY recorded_at_ns DESC, rowid DESC LIMIT ?3 OFFSET ?4",
         )?;
         let rows = statement
-            .query_map([i64::from(limit)], |row| {
-                Ok(RawSummaryRow {
-                    run_id: row.get(0)?,
-                    recorded_at_ns: row.get(1)?,
-                    adapter: row.get(2)?,
-                    status: row.get(3)?,
-                    source: row.get(4)?,
-                    replayed_from: row.get(5)?,
-                    result_json: row.get(6)?,
-                })
-            })?
+            .query_map(
+                params![
+                    status.map(ExecutionStatus::as_str),
+                    source.map(RunSource::as_str),
+                    i64::from(limit),
+                    i64::from(offset)
+                ],
+                |row| {
+                    Ok(RawSummaryRow {
+                        run_id: row.get(0)?,
+                        recorded_at_ns: row.get(1)?,
+                        adapter: row.get(2)?,
+                        status: row.get(3)?,
+                        source: row.get(4)?,
+                        replayed_from: row.get(5)?,
+                        result_json: row.get(6)?,
+                    })
+                },
+            )?
             .collect::<Result<Vec<_>, _>>()?;
         rows.into_iter().map(decode_summary).collect()
     }

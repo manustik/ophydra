@@ -8,7 +8,6 @@
 //! framing; HTML pages are fully escaped and contain no scripts or external
 //! resources.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -25,16 +24,30 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use ophydra_core::ids::AuditRunId;
+use ophydra_core::state::ExecutionStatus;
 use ophydra_report::{html_escape, render_csv, render_html, render_json};
-use ophydra_store::{RunStore, RunSummary};
+use ophydra_store::{RunSource, RunStore, RunSummary};
+use serde::Deserialize;
 use serde_json::json;
 use tokio::net::TcpListener;
 
 use crate::db::resolve_db_path;
 
+const API_VERSION: u32 = 1;
 const DEFAULT_LIMIT: u32 = 20;
 const MAX_LIMIT: u32 = 200;
 const DASHBOARD_LIMIT: u32 = 50;
+const STATUS_VALUES: [&str; 7] = [
+    "created",
+    "validating",
+    "running",
+    "completed",
+    "cancelled",
+    "timed_out",
+    "failed",
+];
+const SOURCE_VALUES: [&str; 3] = ["demo", "run", "replay"];
+const REPORT_FORMATS: [&str; 3] = ["json", "csv", "html"];
 const CONTENT_SECURITY_POLICY: &str =
     "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
 const DASHBOARD_CSS: &str = "\
@@ -56,6 +69,15 @@ footer { margin-top: 2rem; font-size: 0.8rem; opacity: 0.7; }
 struct AppState {
     db_path: Arc<PathBuf>,
     port: u16,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunsQuery {
+    limit: Option<String>,
+    offset: Option<String>,
+    status: Option<String>,
+    source: Option<String>,
 }
 
 #[derive(Debug)]
@@ -128,7 +150,7 @@ pub async fn run(bind: SocketAddr, db: Option<&Path>) -> anyhow::Result<ExitCode
     eprintln!("Ophydra local API listening on http://{local_addr}");
     eprintln!("database: {}", db_path.display());
     eprintln!(
-        "read-only endpoints: /, /api/health, /api/runs, /api/runs/{{id}}, /api/runs/{{id}}/report/{{json|csv|html}}, /metrics"
+        "read-only endpoints: /, /api/health, /api/version, /api/capabilities, /api/runs, /api/runs/{{id}}, /api/runs/{{id}}/report/{{json|csv|html}}, /metrics"
     );
     eprintln!("Press Ctrl+C to stop.");
 
@@ -151,6 +173,8 @@ fn build_router(db_path: PathBuf, port: u16) -> Router {
     Router::new()
         .route("/", get(dashboard))
         .route("/api/health", get(health))
+        .route("/api/version", get(version))
+        .route("/api/capabilities", get(capabilities))
         .route("/api/runs", get(list_runs))
         .route("/api/runs/{run_id}", get(show_run))
         .route("/api/runs/{run_id}/report/{format}", get(run_report))
@@ -254,25 +278,85 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
+async fn version() -> Json<serde_json::Value> {
+    Json(json!({
+        "name": "ophydra",
+        "version": env!("CARGO_PKG_VERSION"),
+        "api_version": API_VERSION,
+    }))
+}
+
+async fn capabilities() -> Json<serde_json::Value> {
+    Json(json!({
+        "api_version": API_VERSION,
+        "read_only": true,
+        "loopback_only": true,
+        "endpoints": [
+            "/",
+            "/api/health",
+            "/api/version",
+            "/api/capabilities",
+            "/api/runs",
+            "/api/runs/{run_id}",
+            "/api/runs/{run_id}/report/{format}",
+            "/metrics",
+        ],
+        "report_formats": REPORT_FORMATS,
+        "run_filters": {
+            "status": STATUS_VALUES,
+            "source": SOURCE_VALUES,
+        },
+        "pagination": {
+            "default_limit": DEFAULT_LIMIT,
+            "max_limit": MAX_LIMIT,
+            "default_offset": 0,
+        },
+    }))
+}
+
+fn parse_status_filter(raw: &str) -> Result<ExecutionStatus, ApiError> {
+    match raw {
+        "created" => Ok(ExecutionStatus::Created),
+        "validating" => Ok(ExecutionStatus::Validating),
+        "running" => Ok(ExecutionStatus::Running),
+        "completed" => Ok(ExecutionStatus::Completed),
+        "cancelled" => Ok(ExecutionStatus::Cancelled),
+        "timed_out" => Ok(ExecutionStatus::TimedOut),
+        "failed" => Ok(ExecutionStatus::Failed),
+        _ => Err(ApiError::bad_request(
+            "invalid_status",
+            format!("status must be one of: {}", STATUS_VALUES.join(", ")),
+        )),
+    }
+}
+
+fn parse_source_filter(raw: &str) -> Result<RunSource, ApiError> {
+    match raw {
+        "demo" => Ok(RunSource::Demo),
+        "run" => Ok(RunSource::Run),
+        "replay" => Ok(RunSource::Replay),
+        _ => Err(ApiError::bad_request(
+            "invalid_source",
+            format!("source must be one of: {}", SOURCE_VALUES.join(", ")),
+        )),
+    }
+}
+
 async fn list_runs(
     State(state): State<AppState>,
-    query: Result<Query<HashMap<String, String>>, QueryRejection>,
+    query: Result<Query<RunsQuery>, QueryRejection>,
 ) -> Response {
     let Query(query) = match query {
         Ok(query) => query,
         Err(_) => {
-            return ApiError::bad_request("invalid_query", "malformed query string")
-                .into_response();
+            return ApiError::bad_request(
+                "invalid_query",
+                "unsupported or malformed query parameters; supported: limit, offset, status, source",
+            )
+            .into_response();
         }
     };
-    if query.keys().any(|key| key != "limit") {
-        return ApiError::bad_request(
-            "invalid_query",
-            "only the `limit` query parameter is supported",
-        )
-        .into_response();
-    }
-    let limit = match query.get("limit") {
+    let limit = match query.limit.as_deref() {
         None => DEFAULT_LIMIT,
         Some(raw) => match raw.parse::<u32>() {
             Ok(value) if (1..=MAX_LIMIT).contains(&value) => value,
@@ -285,14 +369,55 @@ async fn list_runs(
             }
         },
     };
+    let offset = match query.offset.as_deref() {
+        None => 0,
+        Some(raw) => match raw.parse::<u32>() {
+            Ok(value) => value,
+            Err(_) => {
+                return ApiError::bad_request(
+                    "invalid_offset",
+                    "offset must be a non-negative integer",
+                )
+                .into_response();
+            }
+        },
+    };
+    let status = match query.status.as_deref() {
+        None => None,
+        Some(raw) => match parse_status_filter(raw) {
+            Ok(status) => Some(status),
+            Err(error) => return error.into_response(),
+        },
+    };
+    let source = match query.source.as_deref() {
+        None => None,
+        Some(raw) => match parse_source_filter(raw) {
+            Ok(source) => Some(source),
+            Err(error) => return error.into_response(),
+        },
+    };
     let store = match open_store(&state) {
         Ok(store) => store,
         Err(error) => return internal_error("open store", &error),
     };
-    match store.list_runs(limit) {
-        Ok(runs) => Json(json!({ "runs": runs })).into_response(),
-        Err(error) => internal_error("list runs", &error),
-    }
+    let total = match store.count_runs_filtered(status, source) {
+        Ok(total) => total,
+        Err(error) => return internal_error("count runs", &error),
+    };
+    let runs = match store.list_runs_filtered(limit, offset, status, source) {
+        Ok(runs) => runs,
+        Err(error) => return internal_error("list runs", &error),
+    };
+    let has_more =
+        u64::from(offset).saturating_add(u64::try_from(runs.len()).unwrap_or(u64::MAX)) < total;
+    Json(json!({
+        "runs": runs,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": has_more,
+    }))
+    .into_response()
 }
 
 async fn show_run(
@@ -505,7 +630,7 @@ fn render_dashboard(runs: &[RunSummary]) -> String {
     }
     let _ = writeln!(
         html,
-        "<footer>Read-only local API. JSON endpoints: <span class=\"mono\">/api/health</span>, <span class=\"mono\">/api/runs</span>, <span class=\"mono\">/api/runs/{{id}}</span>; metrics: <span class=\"mono\">/metrics</span>. No scripts or external resources.</footer>"
+        "<footer>Read-only local API. JSON endpoints: <span class=\"mono\">/api/health</span>, <span class=\"mono\">/api/version</span>, <span class=\"mono\">/api/capabilities</span>, <span class=\"mono\">/api/runs</span>, <span class=\"mono\">/api/runs/{{id}}</span>; metrics: <span class=\"mono\">/metrics</span>. No scripts or external resources.</footer>"
     );
     let _ = writeln!(html, "</body>");
     let _ = writeln!(html, "</html>");
@@ -559,6 +684,28 @@ mod tests {
         StoredRun::new(
             result,
             RunSource::Demo,
+            "version = 1\nadapter = \"simulator\"\n",
+            None,
+        )
+    }
+
+    fn run_recorded(recorded_at: &str, status: ExecutionStatus, source: RunSource) -> StoredRun {
+        let findings = vec![AuditFinding {
+            target: TargetId::new("lab-accepted").expect("valid target id"),
+            outcome: CheckOutcome::Passed,
+            error_category: None,
+            detail: "simulated acceptance".to_owned(),
+        }];
+        let result = AuditResult::new(
+            AuditRunId::generate(),
+            AdapterId::new("simulator").expect("valid adapter id"),
+            status,
+            findings,
+        );
+        StoredRun::at(
+            recorded_at.parse().expect("valid timestamp"),
+            result,
+            source,
             "version = 1\nadapter = \"simulator\"\n",
             None,
         )
@@ -639,6 +786,10 @@ mod tests {
         let runs = list["runs"].as_array().expect("runs array");
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0]["run_id"], run.run_id.to_string());
+        assert_eq!(list["total"], 1);
+        assert_eq!(list["limit"], DEFAULT_LIMIT);
+        assert_eq!(list["offset"], 0);
+        assert_eq!(list["has_more"], false);
 
         let detail_response = get(&app, &format!("/api/runs/{}", run.run_id)).await;
         assert_eq!(detail_response.status(), StatusCode::OK);
@@ -653,6 +804,142 @@ mod tests {
                 .len(),
             2
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn version_and_capabilities_describe_the_read_only_api() {
+        let (app, path, _run) = seeded_router("capabilities");
+        let version_response = get(&app, "/api/version").await;
+        assert_eq!(version_response.status(), StatusCode::OK);
+        let version: serde_json::Value =
+            serde_json::from_str(&body_text(version_response).await).expect("version json");
+        assert_eq!(version["name"], "ophydra");
+        assert_eq!(version["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(version["api_version"], API_VERSION);
+
+        let capabilities_response = get(&app, "/api/capabilities").await;
+        assert_eq!(capabilities_response.status(), StatusCode::OK);
+        let capabilities: serde_json::Value =
+            serde_json::from_str(&body_text(capabilities_response).await)
+                .expect("capabilities json");
+        assert_eq!(capabilities["api_version"], API_VERSION);
+        assert_eq!(capabilities["read_only"], true);
+        assert_eq!(capabilities["loopback_only"], true);
+        assert_eq!(
+            capabilities["report_formats"],
+            json!(["json", "csv", "html"])
+        );
+        assert_eq!(capabilities["run_filters"]["status"], json!(STATUS_VALUES));
+        assert_eq!(capabilities["run_filters"]["source"], json!(SOURCE_VALUES));
+        assert_eq!(capabilities["pagination"]["default_limit"], DEFAULT_LIMIT);
+        assert_eq!(capabilities["pagination"]["max_limit"], MAX_LIMIT);
+        assert_eq!(capabilities["pagination"]["default_offset"], 0);
+        let endpoints = capabilities["endpoints"].as_array().expect("endpoints");
+        for expected in [
+            "/",
+            "/api/health",
+            "/api/version",
+            "/api/capabilities",
+            "/api/runs",
+            "/api/runs/{run_id}",
+            "/api/runs/{run_id}/report/{format}",
+            "/metrics",
+        ] {
+            assert!(endpoints.iter().any(|value| value == expected));
+        }
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn runs_list_supports_filters_and_pagination() {
+        let path = test_db("filters");
+        let first = run_recorded(
+            "2026-12-30T10:00:00Z",
+            ExecutionStatus::Completed,
+            RunSource::Run,
+        );
+        let second = run_recorded(
+            "2026-12-30T11:00:00Z",
+            ExecutionStatus::Failed,
+            RunSource::Demo,
+        );
+        let replay = run_recorded(
+            "2026-12-30T12:00:00Z",
+            ExecutionStatus::Completed,
+            RunSource::Replay,
+        );
+        let store = RunStore::open(&path).expect("opens store");
+        store.save_run(&first).expect("saves first");
+        store.save_run(&second).expect("saves second");
+        store.save_run(&replay).expect("saves replay");
+        drop(store);
+        let app = build_router(path.clone(), 7878);
+
+        let latest = get(&app, "/api/runs").await;
+        let latest: serde_json::Value =
+            serde_json::from_str(&body_text(latest).await).expect("list json");
+        assert_eq!(latest["total"], 3);
+        assert_eq!(latest["has_more"], false);
+        let runs = latest["runs"].as_array().expect("runs");
+        assert_eq!(runs.len(), 3);
+        assert_eq!(runs[0]["run_id"], replay.run_id.to_string());
+        assert_eq!(runs[1]["run_id"], second.run_id.to_string());
+        assert_eq!(runs[2]["run_id"], first.run_id.to_string());
+
+        let completed = get(&app, "/api/runs?status=completed").await;
+        let completed: serde_json::Value =
+            serde_json::from_str(&body_text(completed).await).expect("list json");
+        assert_eq!(completed["total"], 2);
+        let runs = completed["runs"].as_array().expect("runs");
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|run| run["status"] == "completed"));
+
+        let demo = get(&app, "/api/runs?source=demo").await;
+        let demo: serde_json::Value =
+            serde_json::from_str(&body_text(demo).await).expect("list json");
+        assert_eq!(demo["total"], 1);
+        assert_eq!(demo["runs"][0]["run_id"], second.run_id.to_string());
+
+        let combined = get(&app, "/api/runs?status=completed&source=replay").await;
+        let combined: serde_json::Value =
+            serde_json::from_str(&body_text(combined).await).expect("list json");
+        assert_eq!(combined["total"], 1);
+        assert_eq!(combined["runs"][0]["run_id"], replay.run_id.to_string());
+
+        let middle = get(&app, "/api/runs?limit=1&offset=1").await;
+        let middle: serde_json::Value =
+            serde_json::from_str(&body_text(middle).await).expect("list json");
+        assert_eq!(middle["total"], 3);
+        assert_eq!(middle["limit"], 1);
+        assert_eq!(middle["offset"], 1);
+        assert_eq!(middle["has_more"], true);
+        assert_eq!(middle["runs"].as_array().expect("runs").len(), 1);
+        assert_eq!(middle["runs"][0]["run_id"], second.run_id.to_string());
+
+        let last_page = get(&app, "/api/runs?limit=2&offset=1").await;
+        let last_page: serde_json::Value =
+            serde_json::from_str(&body_text(last_page).await).expect("list json");
+        assert_eq!(last_page["total"], 3);
+        assert_eq!(last_page["has_more"], false);
+        let runs = last_page["runs"].as_array().expect("runs");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0]["run_id"], second.run_id.to_string());
+        assert_eq!(runs[1]["run_id"], first.run_id.to_string());
+
+        let beyond = get(&app, "/api/runs?offset=99").await;
+        let beyond: serde_json::Value =
+            serde_json::from_str(&body_text(beyond).await).expect("list json");
+        assert_eq!(beyond["total"], 3);
+        assert_eq!(beyond["has_more"], false);
+        assert!(beyond["runs"].as_array().expect("runs").is_empty());
+
+        let no_match = get(&app, "/api/runs?status=timed_out&source=replay").await;
+        let no_match: serde_json::Value =
+            serde_json::from_str(&body_text(no_match).await).expect("list json");
+        assert_eq!(no_match["total"], 0);
+        assert_eq!(no_match["has_more"], false);
+        assert!(no_match["runs"].as_array().expect("runs").is_empty());
         let _ = std::fs::remove_file(path);
     }
 
@@ -679,6 +966,36 @@ mod tests {
                 "/api/runs?other=1",
                 StatusCode::BAD_REQUEST,
                 "invalid_query",
+            ),
+            (
+                "/api/runs?limit=10&limit=20",
+                StatusCode::BAD_REQUEST,
+                "invalid_query",
+            ),
+            (
+                "/api/runs?offset=-1",
+                StatusCode::BAD_REQUEST,
+                "invalid_offset",
+            ),
+            (
+                "/api/runs?offset=abc",
+                StatusCode::BAD_REQUEST,
+                "invalid_offset",
+            ),
+            (
+                "/api/runs?status=bogus",
+                StatusCode::BAD_REQUEST,
+                "invalid_status",
+            ),
+            (
+                "/api/runs?status=completed&status=failed",
+                StatusCode::BAD_REQUEST,
+                "invalid_query",
+            ),
+            (
+                "/api/runs?source=bogus",
+                StatusCode::BAD_REQUEST,
+                "invalid_source",
             ),
             (
                 "/api/runs/not-a-uuid",
@@ -714,6 +1031,34 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_str(&body_text(bad_id_with_format).await).expect("error json");
         assert_eq!(value["error"]["code"], "invalid_run_id");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn concurrent_requests_are_served() {
+        let (app, path, run) = seeded_router("concurrent");
+        let run_id = run.run_id.to_string();
+        let mut handles = Vec::new();
+        for index in 0..16 {
+            let app = app.clone();
+            let uri = match index % 4 {
+                0 => "/api/runs?status=completed".to_owned(),
+                1 => format!("/api/runs/{run_id}"),
+                2 => "/api/capabilities".to_owned(),
+                _ => "/api/runs?limit=1&offset=0".to_owned(),
+            };
+            handles.push(tokio::spawn(async move {
+                let response = get(&app, &uri).await;
+                let status = response.status();
+                let body = body_text(response).await;
+                (uri, status, body)
+            }));
+        }
+        for handle in handles {
+            let (uri, status, body) = handle.await.expect("request task completes");
+            assert_eq!(status, StatusCode::OK, "uri: {uri}");
+            assert!(!body.is_empty(), "uri: {uri}");
+        }
         let _ = std::fs::remove_file(path);
     }
 
