@@ -1,0 +1,167 @@
+# ADR 0014: Live credential, pacing and laboratory policy
+
+- **Status:** Accepted decision package for Phase 6 — implementation pending; current releases remain simulation-only
+- **Date:** 2026-12-31
+- **Phase:** 6 (Live auditing)
+
+## Context
+
+Ophydra has a complete simulation engine, policy, persistence, reporting and
+local read-only operational API, but no live protocol adapters. Comparing it
+functionally with THC Hydra requires opening the live network gate. That
+requires explicit product and security decisions beyond ADR 0010/0011: what
+credentials may be supplied, how they are streamed and protected, how pacing
+and lockout safety work, where live code lives, how runs are persisted and how
+benchmarks against Hydra are performed safely.
+
+The maintainer approved this decision package on 2026-12-31. It amends the
+original simulation-only brief **only** to allow user-supplied credentials and
+bounded verification workflows. Bundled dictionaries/lists, downloading
+lists, lockout evasion, stealth, proxy rotation, CAPTCHA/MFA bypass and
+unauthenticated probing remain prohibited.
+
+## Decision
+
+### 1. Credential inputs and streaming
+
+- Supported sources:
+  - single explicit username plus a password from a local file or stdin;
+  - user-supplied local username file and/or password file;
+  - user-supplied local pair file (`username:password`, CSV or TSV; exact
+    delimiter documented in the CLI help).
+- Passwords are **not** accepted as command-line arguments by default because
+  argv is visible to other local processes. `--user` is allowed; password input
+  uses files or stdin. If a convenience flag is ever added it must be explicit,
+  documented as insecure for process listings and never the default.
+- Credential files are never bundled, downloaded or generated automatically.
+  No transformations such as "empty/login/reversed" (`nsr`) are implemented in
+  the MVP.
+- The Cartesian product is generated lazily through a bounded streaming
+  pipeline; the full product is never materialized in memory.
+- Normalize line endings/BOM once, skip empty/comment lines as documented,
+  optionally deduplicate entries (with bounded memory), and stop a target on
+  first success by default (`--continue-after-found` may allow further matches
+  if explicitly needed).
+- Credential values use `SecretString` and are redacted in `Debug`/`Display`/
+  serialization; no credential values in errors, events, logs, panic messages,
+  findings, reports, API or history.
+- Efficiency work is measured, not assumed: protocol-aware connection reuse
+  (for example multiple FTP/SSH auth attempts per connection within server
+  limits, HTTP keep-alive/TLS session reuse) is allowed only where it is
+  cancel-safe, respects lockout/rate limits and is benchmarked against Hydra.
+  No smart guessing heuristics or leaked-data ordering.
+
+### 2. Authorization and execution gates
+
+Follow ADR 0010:
+
+- `mode = "network"` (`ExecutionMode::Network`);
+- `[authorization] confirmed = true`;
+- non-empty `[network_scope]` with explicit hosts/CIDRs, ports and transports;
+- CLI `--authorized` required to execute live adapters;
+- `config validate`/dry-run never opens connections;
+- engine revalidates scope before every attempt.
+
+### 3. Pacing, budgets and lockout safety
+
+- `[budget] max_concurrency`: default `4`, configurable `1..=64`.
+- `[network_scope] min_interval_ms`: default `1000`, configurable
+  `0..=60000`; values below `100` are accepted with an explicit warning because
+  they are intended for local laboratory/benchmark use only.
+- One concurrent attempt per target by default (per-target serialization).
+- `max_attempts` is mandatory in network mode; per-attempt and total deadlines
+  apply.
+- A per-target circuit breaker stops attempts on detected lockout/rate-limit
+  signals (`423`/`429`, FTP `421`, protocol-specific lockout messages). No
+  retry pattern designed to evade lockouts, no stealth/jitter/proxy rotation.
+- Ctrl+C cancels immediately, stops new attempts and closes sockets; payloads
+  use bounded shutdown rules from ADR 0005.
+
+### 4. Persistence, display and replay
+
+- Live runs are saved by default, but the stored configuration snapshot is
+  redacted: no usernames/passwords, credential files or paths, and no secret
+  fields. `--no-save` remains available.
+- Findings/reports/history store only redacted result metadata; credential
+  values are never persisted.
+- By default the CLI output is redacted. An explicit `--show-credentials` flag
+  may print a discovered credential to the operator's stdout; that output is
+  ephemeral and still never written to history, reports, events or logs.
+- Replay of live runs is disabled in the MVP (clear error), because credentials
+  are not persisted. Laboratory replay is unchanged.
+- The local dashboard/API remains loopback-only and read-only; it never
+  executes audits or returns deleted/redacted secrets.
+
+### 5. Crate boundary and dependencies
+
+- Create `ophydra-net` as a workspace member containing the live network runtime
+  and statically registered built-in adapters. `ophydra-core` remains pure
+  domain/policy, `ophydra-engine` orchestration, and `ophydra-cli` composes the
+  registry.
+- `ophydra-net` is intended to become the eighth published crate when live mode
+  ships. The first crates.io publication requires a temporary token configured
+  in the maintainer's sensitive-data process, registered in
+  `DATOS_SENSIBLES.md` (location/type only, never the value) and revoked/
+  deleted after the first publication. Trusted Publishing resumes for
+  subsequent releases.
+- TLS uses `rustls` per ADR 0011. SSH uses a pure-Rust client crate (evaluating
+  `russh` or an equivalent reviewed crate), not FFI/libssh2, subject to
+  `cargo deny`, MSRV 1.89 and dependency review. No dynamic plugins or
+  out-of-process loading (ADR 0012 Stages 2–3 stay closed).
+
+### 6. Protocol waves
+
+- **Wave 1:** `http` (Basic and Form GET/POST over HTTP/HTTPS) and `ssh`.
+- **Wave 2:** `ftp`, `smb`, `rdp`, and database protocols.
+- Each adapter gets its own review, contract v2 live metadata, response
+  classification table, conformance suite coverage, local-lab integration
+  tests, cancellation/timeout tests and release notes before activation.
+
+### 7. Laboratory and Hydra comparison
+
+- Add a repository `lab/` with our own Docker Compose definitions using
+  standard service images and synthetic credentials with known answers.
+- The lab binds services to `127.0.0.1` or an isolated Compose network; it
+  never uses public targets or real credentials. CI uses deterministic
+  loopback mocks; Compose is for local/manual verification.
+- A Hydra comparison runs the official `vanhauser/hydra` container (or an
+  installed Hydra binary) as a separate process in the same lab. Hydra is
+  AGPL-3.0 and Legba's lab is GPL-3.0: do **not** copy their code, configs or
+  fixtures into Ophydra. We write our own Compose files/scripts and only use
+  standard images and the external Hydra binary for side-by-side benchmarks.
+- Benchmark at the same target, credentials, concurrency and pacing; record
+  total time, attempts/second, memory usage and accuracy/false positives/
+  false negatives. Because Ophydra enforces safety pacing by default, report
+  both default settings and explicit local-lab settings (`min_interval_ms`
+  lowered with warning). Benchmarks are manual/local, not a CI dependency on
+  Docker or Hydra.
+
+### 8. Implementation order
+
+1. **6A — Decide/record:** ADR 0010/0011/0014 accepted, threat model and docs
+   updated (this change).
+2. **6B — Local lab:** Compose lab for HTTP/SSH, synthetic credentials and
+   optional Hydra client.
+3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
+   enforcement in policy/engine, budgets/pacing/circuit breaker.
+4. **6D — First adapters:** HTTP (Basic/Form GET/POST) and SSH with
+   conformance, local tests and classification review.
+5. **6E — Credential engine and CLI:** streaming credential sources, `run`
+   network config/`--authorized`, redaction, `--show-credentials`, output and
+   history behavior.
+6. **6F — Hardening and benchmark:** lockout tests, fuzzing, `cargo deny`,
+   lab benchmark vs Hydra, threat-model review and release activation.
+
+## Consequences
+
+- The project is no longer strictly "simulation-only" as a design goal, but
+  **current releases remain simulation-only until Phase 6 implementation and
+  activation**.
+- Live mode is opt-in at runtime and requires explicit authorization, scope and
+  credentials; it cannot be triggered by the local API or by default.
+- Credential handling, pacing, persistence and benchmark practices are fixed
+  before code lands, reducing ad-hoc security decisions later.
+- Comparing with Hydra is possible on owned/local services without copying
+  AGPL/GPL code.
+- The maintainer still owns legal authorization for every target; the
+  confirmation flag is a safety acknowledgement, not a legal guarantee.

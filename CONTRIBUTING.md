@@ -9,13 +9,18 @@ GitHub Security Advisories, never as public issues or pull requests.
 
 ## Ground rules
 
-- Ophydra is for **authorized** security auditing. Milestone 1 is
-  simulation-only: contributions must not add network access, credential
-  lists, password spraying, lockout avoidance, stealth, proxies or external
-  scanning. Live protocol adapters require a separate security and
-  authorization review and an accepted ADR first.
-- Do not copy code, comments or tests from THC Hydra (AGPL-3.0) or any other
-  project without compatible licensing and explicit review.
+- Ophydra is for **authorized** security auditing. Current releases remain
+  simulation-only; live protocol adapters and outbound network/TLS code may
+  only be added under the accepted ADR 0010 (authorization/scope gate), ADR
+  0011 (`rustls` TLS) and ADR 0014 (credential, pacing and lab policy), with
+  per-adapter review and maintainer approval. Bundled credential lists or
+  dictionaries, automatic downloads, password spraying, lockout avoidance,
+  stealth, proxies/rotating egress and external scanning are always
+  prohibited.
+- Do not copy code, comments, fixtures or configs from THC Hydra (AGPL-3.0),
+  Legba (GPL-3.0) or any other project without compatible licensing and
+  explicit review. Lab benchmarks may invoke the official Hydra container as
+  an external process only.
 - Never include real credentials, tokens, personal data, private keys or real
   target details in code, tests, fixtures, issues or pull requests. Use the
   synthetic simulator fixtures or minimal synthetic examples.
@@ -88,6 +93,11 @@ Linux and Windows builds.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
+  Live adapters (Phase 6) must additionally have loopback/lab integration
+  tests, response-classification false-positive/false-negative tests, negative
+  TLS/certificate tests, cancellation/timeout tests and lockout/rate-limit
+  circuit-breaker tests; CI must never contact external targets and uses
+  synthetic credentials only.
 - Malformed input must never cause an uncontrolled panic. Add or update fuzz
   targets in `fuzz/` for new parsers or sanitizers, and a deterministic
   regression test for every fuzzer finding and bug fix.
@@ -119,20 +129,35 @@ Linux and Windows builds.
   schema must keep failing closed, and corrupt rows must surface as typed
   errors rather than panics.
 - Never store real credentials in the history database, configuration
-  snapshots, reports or replay data. Persisted configuration snapshots are
-  re-validated through the full compiler, policy and adapter validation on
-  replay.
+  snapshots, reports, API responses or replay data. Persisted configuration
+  snapshots are re-validated through the full compiler, policy and adapter
+  validation on replay. Live runs (Phase 6) persist only redacted
+  configuration/findings; credential values, credential files and paths are
+  removed, and live replay is disabled in the MVP.
 - Report renderers must HTML-escape every dynamic value, keep the restrictive
   CSP with no scripts/external resources, quote CSV fields and neutralize
   formula-leading values. Add regression tests for injection strings.
-- Phase 2/4 design ADRs (0009–0012): ADR 0009 is implemented (metadata/
+- Phase 2/4/6 design ADRs (0009–0014): ADR 0009 is implemented (metadata/
   versioning), ADR 0012 Stage 1 is implemented (static external adapter author
-  kit/example), and the remaining proposals (ADR 0010 live gate, ADR 0011 TLS,
-  ADR 0012 Stages 2–3 plugins) are not active. Do not add live adapters,
-  network/TLS code, dynamic plugin loading or other gated features without the
-  explicit maintainer approval required by those ADRs. External adapter
-  contributions must follow `docs/adapters.md` and pass
-  `ophydra-conformance`.
+  kit/example), and ADR 0010 (live authorization/scope gate), ADR 0011
+  (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted
+  designs with implementation pending in Phase 6. ADR 0012 Stages 2–3 plugins
+  remain Proposed and inactive. Do not add live adapters, network/TLS code,
+  dynamic plugin loading or other gated features without the explicit
+  maintainer approval required by those ADRs. External adapter contributions
+  must follow `docs/adapters.md` and pass `ophydra-conformance`.
+- Live mode rules (ADR 0010/0011/0014): `mode = "network"` requires
+  `[authorization] confirmed = true`, a non-empty `[network_scope]` and the CLI
+  `--authorized` flag; the engine revalidates scope before every attempt.
+  Credential input is user-supplied files/stdin/pairs only (no argv password by
+  default, no bundled lists or transforms); the product streams lazily with
+  bounded memory; pacing defaults (`max_concurrency` 4, `min_interval_ms`
+  1000, one attempt per target, mandatory `max_attempts`, lockout circuit
+  breaker) must stay enforced and configurable within their documented ranges.
+  TLS uses `rustls` with verification always enabled and optional `ca_file`;
+  live code lives in the static `ophydra-net` crate with pure-Rust SSH and no
+  plugins. Local lab benchmarks use loopback/isolated Compose with synthetic
+  credentials and may invoke the official Hydra container externally only.
 - Local API/dashboard rules (ADR 0013): `ophydra serve` stays loopback-only
   and read-only. Non-loopback binds, TLS, authentication, CORS, write/delete/
   replay/execution endpoints or outbound network calls from the API are out of

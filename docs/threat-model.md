@@ -1,23 +1,31 @@
-# Threat model (simulation milestones 0.1–0.6)
+# Threat model (simulation milestones and accepted Phase 6 live design)
 
 ## Scope and assumptions
 
-Ophydra is a deterministic, in-process simulation tool. It makes no outbound
-network connections and handles no real credentials. Since v0.6.0, the
+Current releases are deterministic, in-process simulation tools. They make no
+outbound network connections and handle no real credentials. Since v0.6.0, the
 `ophydra serve` command optionally opens a **loopback-only, read-only** HTTP
 listener for the local dashboard, JSON API and Prometheus metrics (ADR 0013);
-all other commands remain offline. Phase 2/4 designs (live adapters, TLS,
-plugins) are documents only and not active. The assets worth protecting are:
+all other commands remain offline.
 
-- integrity of the policy/authorization decision;
-- confidentiality of any value that looks like a credential (including
-  synthetic fixtures used to test redaction);
+On 2026-12-31 the maintainer accepted the Phase 6 live-mode design in ADR 0010
+(authorization/scope gate), ADR 0011 (`rustls` TLS) and ADR 0014 (credential,
+pacing and laboratory policy). **No live adapter, outbound network or TLS code
+has landed yet**; the design gates below must be implemented and reviewed
+before any release includes live mode. The assets worth protecting are:
+
+- integrity of the policy/authorization decision and scope allowlist;
+- confidentiality of credential material, credential files and any real target
+  details supplied for live runs;
 - integrity and determinism of results, events, stored history and reports;
+- availability of the CLI and of authorized targets (no lockout/DoS through
+  uncontrolled pacing);
 - availability of the CLI when given malformed or hostile configuration input;
 - integrity of the local SQLite history database and replay configuration
   snapshots;
 - safety of rendered reports (HTML/CSV) opened in other tools;
-- supply-chain integrity of dependencies (including bundled SQLite).
+- supply-chain integrity of dependencies (including bundled SQLite and future
+  TLS/SSH crates).
 
 ## Trust boundaries
 
@@ -30,6 +38,9 @@ plugins) are documents only and not active. The assets worth protecting are:
 | CLI → SQLite history | Configuration snapshots, results, run ids | Versioned migrations (`PRAGMA user_version`), fail-closed on newer schemas, foreign keys, busy timeout, typed decode errors; replay re-validates snapshots through the normal compiler/policy/adapter checks. |
 | Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
 | Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200), non-negative integer `offset`, status/source allowlist filters and rejected unknown/duplicate query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
+| Credential input → CLI (Phase 6 design, pending) | User-supplied credential files/stdin/pairs | Password not passed via argv by default; streaming lazy product with bounded memory; `SecretString`/redaction; never persisted or logged; opt-in ephemeral `--show-credentials` only. |
+| CLI/engine → authorized network targets (Phase 6 design, pending) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; per-attempt scope revalidation; `rustls` verification + optional `ca_file`; mandatory pacing/budgets, per-target serialization and lockout circuit breaker; no plugins. |
+| Live lab/benchmark → targets (Phase 6 design, pending) | Synthetic credentials, local containers | Compose lab binds loopback/isolated network; standard images only; official Hydra container invoked externally for comparison; no AGPL/GPL code copied; no external targets in CI. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
 ## Threats and mitigations
@@ -40,10 +51,13 @@ plugins) are documents only and not active. The assets worth protecting are:
 - **Mitigation:** default-deny allowlist in `ScopePolicy`; empty allowlist
   (`deny_all`) denies everything; the configuration compiler invokes
   authorization and reports `target_not_allowed`; the engine repeats
-  authorization before any adapter call. Only `laboratory` mode can be
-  deserialized.
-- **Residual risk:** a future live adapter would need host/port-level scope
-  controls that do not exist yet; live adapters are out of scope.
+  authorization before any adapter call. Current releases only deserialize
+  `laboratory` mode; the accepted Phase 6 design adds `network` mode behind the
+  explicit gates above and requires wiring the existing inert host/port scope
+  model into policy/engine enforcement before any live code ships.
+- **Residual risk:** the host/port/transport scope enforcement and DNS/address
+  revalidation are not implemented yet; live adapters remain out of scope until
+  Phase 6 lands and is reviewed.
 
 ### Unbounded resource consumption
 
@@ -60,8 +74,9 @@ plugins) are documents only and not active. The assets worth protecting are:
 
 - **Threat:** credentials or credential-like values leak into logs, events,
   errors or JSON.
-- **Mitigation:** no real credentials are accepted or stored in milestone 1.
-  `SecretString` redacts `Debug`/`Display`/`Serialize`. `AdapterError`
+- **Mitigation:** current releases accept and store no real credentials; live
+  credential handling is governed by ADR 0014 and listed below. `SecretString`
+  redacts `Debug`/`Display`/`Serialize`. `AdapterError`
   sanitizes messages at construction, and event metadata is sanitized again.
   `sanitize_text` masks URL userinfo, sensitive assignments and control
   characters, and truncates long text. Tests assert that the synthetic fixture
@@ -171,19 +186,87 @@ plugins) are documents only and not active. The assets worth protecting are:
   multi-user service and does not defend against a malicious local operator who
   can already run code as the same user.
 
+### Accepted live-mode design (Phase 6, not yet implemented)
+
+These controls are recorded in ADR 0010/0011/0014 and must be implemented and
+tested before live mode activates. No current release has outbound network or
+TLS code.
+
+- **Threat:** an operator or misconfigured plan contacts targets outside the
+  authorized scope, including through DNS changes/rebinding or implicit
+  localhost/metadata ranges.
+- **Mitigation:** `ExecutionMode::Network` requires `[authorization]
+  confirmed = true`, a non-empty explicit `[network_scope]` (host/suffix/IP/
+  CIDR, ports, transport) and `--authorized`; empty/default-deny scopes and
+  implicit ranges are rejected. The engine revalidates each target and every
+  resolved address before each attempt. The local API/dashboard remains
+  read-only and cannot execute audits. Cancellation stops new attempts and
+  closes sockets.
+- **Residual risk:** confirmation is an acknowledgement, not proof of legal
+  authorization; the operator remains responsible for permission. A compromised
+  local binary or a malicious operator with valid credentials for the machine
+  is outside the threat model.
+- **Threat:** credentials or credential files leak into logs, events, reports,
+  SQLite history, replay snapshots, API responses or process listings.
+- **Mitigation:** passwords are supplied through files/stdin, not argv by
+  default; the credential product is streamed lazily with bounded memory and
+  `SecretString`/centralized redaction; live config snapshots are redacted of
+  credentials/paths; findings, events, reports and history contain no raw
+  credentials; `--show-credentials` is explicit and ephemeral only; replay of
+  live runs is disabled in the MVP. No bundled lists or automatic downloads
+  exist.
+- **Residual risk:** credential files remain on disk under the operator's
+  filesystem permissions; heuristic redaction cannot detect an unlabeled
+  secret placed in an adapter's free-form text. Adapter reviews and tests must
+  enforce sanitization.
+- **Threat:** uncontrolled concurrency or retries lock out accounts or degrade
+  authorized services.
+- **Mitigation:** `max_concurrency` (default 4, range 1–64) and
+  `min_interval_ms` (default 1000, range 0–60000 with warnings below 100) are
+  configurable; per-target attempts are serialized by default; `max_attempts`
+  is mandatory; a per-target circuit breaker stops on detected lockout/rate
+  limit; no stealth, jitter, proxy rotation or lockout-evasion retries.
+- **Residual risk:** detection of lockout is protocol-specific and best effort;
+  low `min_interval_ms` values are intended only for local lab/benchmark use.
+- **Threat:** TLS misconfiguration or a vulnerable crypto/SSH dependency
+  exposes credentials or breaks cross-platform builds.
+- **Mitigation:** `ophydra-net` uses `rustls` with verification always enabled,
+  pinned `webpki-roots` and optional per-target `ca_file` for lab/private CAs;
+  no insecure verifier or accept-any flag; SSH uses a pure-Rust client crate
+  under dependency review; `cargo deny`, MSRV 1.89 and negative certificate
+  tests apply. Core/engine/simulator remain free of network/TLS dependencies.
+- **Threat:** hostile or misleading service responses cause false `passed`/
+  `failed` results or parser crashes.
+- **Mitigation:** each live adapter requires a reviewed response-classification
+  table, false-positive/negative tests, conformance coverage, parser fuzzing
+  where new parsers are added, timeouts and panic isolation; errors never map
+  to `passed`/`failed`.
+- **Threat:** comparison lab or CI accidentally contacts real targets or
+  copies AGPL/GPL code.
+- **Mitigation:** `lab/` Compose services bind loopback or an isolated network
+  with synthetic credentials; CI uses deterministic loopback mocks; Hydra is
+  invoked only as an external process/container for manual benchmarks; no
+  Hydra (AGPL-3.0) or Legba (GPL-3.0) code/config/fixtures are copied.
+
 ### Supply chain
 
 - **Threat:** vulnerable or incompatible dependency.
-- **Mitigation:** minimal dependency tree (no TLS, regex, async HTTP client or
-  external frontend assets; the local server adds `axum`/Hyper HTTP/1 parsing
-  and reuses the existing Tokio and SQLite dependencies), committed
-  `Cargo.lock`, pinned toolchain, `cargo deny check` (advisories, license
-  allowlist, banned wildcards, source restrictions) in CI.
+- **Mitigation:** minimal dependency tree (no TLS or async HTTP client in
+  current releases; the local server adds `axum`/Hyper HTTP/1 parsing and
+  reuses the existing Tokio and SQLite dependencies; Phase 6 will isolate
+  `rustls`/SSH crates in `ophydra-net`), committed `Cargo.lock`, pinned
+  toolchain, `cargo deny check` (advisories, license allowlist, banned
+  wildcards, source restrictions) in CI.
 
-## Explicit non-goals for the simulation milestones
+## Explicit non-goals
 
-- Preventing misuse of future live auditing features; those are gated behind
-  a separate security and authorization review.
+- Proving legal authorization; the confirmation flag is an acknowledgement and
+  the operator is responsible for having permission to test targets.
+- Preventing an operator with valid machine access from misusing the binary or
+  configuration by design.
+- Lockout avoidance, CAPTCHA/MFA bypass, stealth/anti-detection, proxy
+  rotation, bundled dictionaries/credential lists or unauthenticated bulk
+  probing.
 - Hardening against a malicious local operator who can modify the binary or
   configuration by design.
 - Side-channel or traffic analysis resistance.
@@ -193,18 +276,22 @@ plugins) are documents only and not active. The assets worth protecting are:
 
 ## Future review triggers
 
-A new threat-model review is required before: adding any live network/TLS code,
-accepting credential material, exposing the API/dashboard beyond loopback,
-adding write/execution API endpoints, supporting dynamic plugins, or changing
-`ExecutionMode`. The proposed gates in ADR 0010 (live adapters and scope policy
-v2), ADR 0011 (TLS abstraction) and ADR 0012 (plugin/extensibility model) are
-not active; accepting any of them requires an explicit maintainer decision and
-an updated threat model. ADR 0009 is implemented as metadata and
-interface-versioning checks only, and the network scope data model is inert and
-default-deny; neither adds network capability. ADR 0013 is implemented as the
-loopback-only, read-only local API/dashboard/metrics described above and does
-not add outbound network access or audit execution over HTTP.
+A new threat-model review and explicit maintainer decision are required before:
+landing any live network/TLS code, activating each live adapter/release,
+changing the credential model (for example adding transformations or more
+credential sources), relaxing pacing/lockout limits, changing trust-store/
+`rustls` choices, exposing the API/dashboard beyond loopback, adding
+write/execution API endpoints, supporting dynamic plugins, or changing
+`ExecutionMode`. ADR 0010, ADR 0011 and ADR 0014 are accepted designs with
+implementation pending; ADR 0012 Stages 2–3 (manifest discovery, out-of-process
+plugins, optional WASM) remain **Proposed** and inactive. ADR 0009 is
+implemented as metadata/interface-versioning checks only; the network scope data
+model remains inert until Phase 6 wires it into policy and engine enforcement.
+ADR 0013 is implemented as the loopback-only, read-only local API/dashboard/
+metrics described above and does not add outbound network access or audit
+execution over HTTP.
 
 Persistence was added in v0.3.0 with the controls above (synthetic data only,
-versioned schema, re-validated replay, escaped reports); it does not by itself
-authorize storing real credentials, which remains out of scope.
+versioned schema, re-validated replay, escaped reports); live runs may be
+persisted only with redacted configuration/findings and no replay in the MVP.
+No current release stores real credentials.

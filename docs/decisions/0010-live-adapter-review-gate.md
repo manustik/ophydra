@@ -1,109 +1,200 @@
-# ADR 0010: Live adapter security and authorization review gate (proposal)
+# ADR 0010: Live adapter security and authorization review gate
 
-- **Status:** Proposed — gate not open; Ophydra remains simulation-only
-- **Date:** 2026-12-30
-- **Phase:** 2 (Protocol architecture)
-- **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`, `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkScope`, attached to `ScopePolicy` via `with_network_scope`) is implemented in `ophydra-core::scope` with validation and authorization tests. No network code consumes it; the live gate remains closed.
+- **Status:** Accepted as the Phase 6 security and authorization design; implementation pending — current releases remain simulation-only
+- **Date:** 2026-12-30 (decision package closed 2026-12-31)
+- **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
+- **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`,
+  `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkScope`,
+  attached to `ScopePolicy` via `with_network_scope`) is implemented in
+  `ophydra-core::scope` with validation and authorization tests. No network code
+  consumes it yet.
+- **Phase 6 decision package (2026-12-31):** the maintainer explicitly approved live auditing
+  under the controls below and in ADR 0011/ADR 0014. The project brief is
+  amended only to permit **user-supplied** credentials and bounded verification
+  workflows; bundled dictionaries/credential lists, downloads, stealth,
+  lockout evasion, proxy rotation and unauthenticated bulk probing remain
+  forbidden. Phase 6 code has not landed yet.
 
 ## Context
 
-The project brief requires that any live protocol adapter undergo a separate
-security and authorization review before implementation, and that the first
-release operate exclusively in simulation mode. `ExecutionMode` currently has
-only `Laboratory` and no network/TLS code is linked.
+The original project brief required any live protocol adapter to undergo a
+separate security and authorization review before implementation, with the
+first release operating exclusively in simulation mode. `ExecutionMode`
+currently has only `Laboratory` and no network/TLS code is linked.
 
-This ADR defines the gate and the scope-policy design that would have to exist
-before a live adapter could be proposed. Accepting this ADR would **not**
-approve any live adapter; each adapter requires its own review and approval.
+This ADR defines the gate and the scope-policy design that must be implemented
+before live adapters can ship. Accepting this design does **not** approve any
+specific adapter; each adapter still requires its own review and approval.
 
-## Non-negotiable project boundaries
+## Non-negotiable boundaries
 
-The following remain out of scope regardless of this gate unless the project
-brief itself is amended explicitly: password dictionaries or credential-list
-ingestion, automated password guessing or spraying, lockout avoidance,
-CAPTCHA/MFA bypass, stealth/anti-detection, proxy rotation, external target
-scanning and unauthenticated bulk probing. Live adapters would only be
-considered for explicit, authorized, rate-limited verification workflows with
-reviewed scope and credentials supplied through an approved secret mechanism.
+The following remain out of scope regardless of this gate:
 
-## Proposed scope policy v2 (`ScopePolicy`)
+- bundled password dictionaries or credential lists, automatic downloading of
+  lists, credential stuffing or spraying, and unauthenticated bulk probing;
+- lockout avoidance, CAPTCHA/MFA bypass, stealth/anti-detection, tampering with
+  rate limits, proxies/rotating egress and external target scanning;
+- reaching targets that are not explicitly present in the configured
+  `network_scope`, and any implicit default-allow behaviour;
+- storing credentials in TOML plans, SQLite history, events, findings, reports,
+  API responses or replay snapshots.
 
-A future live mode would extend, not relax, the default-deny model:
+Live mode is limited to explicit, authorized, rate-limited verification with
+credentials supplied by the operator through the mechanisms in ADR 0014.
 
-- **Execution mode:** `ExecutionMode::Live` only constructible behind a build
-  feature disabled by default (`live-adapters`); release binaries do not
-  enable it until an explicit activation decision.
-- **Target scope:** explicit allowlist entries (`HostScope`) with exact
-  hostname, constrained DNS suffix, or IP/CIDR, plus explicit ports and
-  transport (`tcp`/`tls`). Wildcards over arbitrary hosts, empty allowlists and
-  implicit localhost/link-local/cloud-metadata ranges are rejected by default.
-- **Budgets and pacing:** `max_attempts`, `max_concurrency`, per-attempt and
-  total deadlines (already in `ExecutionBudget`) plus minimum delay/rate limits
-  and an optional execution time window. A per-target circuit breaker aborts
-  work after configurable failure/rate-limit signals.
-- **Authorization evidence:** the operator records a non-secret reference to
-  the authorization basis (for example engagement or ticket id) in the plan
-  metadata; logs keep it for auditability.
-- **Secrets:** credentials are never stored in TOML plans, SQLite history,
-  events, findings, reports or replay snapshots. A future credential provider
-  is a separate design and requires its own ADR and sensitive-data review.
-- **Kill switch:** cancellation must stop new attempts immediately and close
-  active connections within the bounded shutdown rules of ADR 0005.
-- **Replay:** replays of live runs are rejected or run simulation-only; no
-  automatic re-contact with real targets.
+## Decision
 
-## Gate checklist (required before any live adapter code lands)
+### Execution mode and authorization gates
+
+- Add `ExecutionMode::Network` (serialized as `"network"`). Laboratory mode
+  remains the default and is unchanged.
+- Network mode requires all of the following:
+  1. `[authorization] confirmed = true` in the configuration;
+  2. a non-empty `[network_scope]` allowlist with explicit hosts/CIDRs, ports
+     and transports (`tcp`/`tls`);
+  3. the CLI flag `--authorized` passed to `ophydra run` for live execution.
+- `config validate` and a dry-run inspection may work without `--authorized`,
+  but they must never open network connections. Execution without every gate
+  fails closed before any adapter is invoked.
+- The engine revalidates each target against `network_scope` immediately before
+  every attempt, not only in the CLI/config compiler. Hostname grants
+  authorize only that hostname; IP/CIDR grants require every resolved address
+  to remain inside the grant.
+- Authorization confirmation is an operator acknowledgement, not proof of legal
+  authorization; the operator remains responsible for having permission to
+  test the targets. An optional non-secret engagement/ticket reference may be
+  recorded for auditability and is safe to persist.
+
+### Scope policy v2 (`ScopePolicy`)
+
+- Explicit allowlist entries for exact hostname, constrained DNS suffix,
+  IP/CIDR, ports and transport (`tcp`/`tls`).
+- Wildcards over arbitrary hosts, empty allowlists and implicit
+  localhost/link-local/cloud-metadata ranges are rejected unless explicitly
+  listed.
+- Rate limits, budgets, deadlines and circuit breaking apply per target and
+  globally as described below.
+- Cancellation must stop new attempts immediately and close active connections
+  within the bounded shutdown rules of ADR 0005.
+- No adapter may bypass the policy layer or open connections during
+  `validate_config`.
+
+### Budgets, pacing and lockout safety
+
+- `[budget] max_concurrency`: global maximum concurrent attempts, default `4`,
+  configurable `1..=64`.
+- `[network_scope] min_interval_ms`: minimum spacing between attempts against
+  the same target, default `1000`, configurable `0..=60000`; values below `100`
+  are accepted with an explicit warning because they are intended for local
+  laboratory/benchmark use only.
+- One concurrent attempt per target by default (per-target serialization), even
+  when the global concurrency allows work on multiple targets.
+- `max_attempts` is mandatory in network mode; per-attempt and total deadlines
+  remain enforced by the engine.
+- A per-target circuit breaker stops further attempts when a reviewed adapter
+  detects lockout or rate-limit signals (for example HTTP `423`/`429`, FTP
+  `421`, or protocol-specific lockout messages). It must never retry in a way
+  designed to evade a lockout.
+- Credential handling, connection reuse and stopping rules follow ADR 0014.
+
+### Secrets, persistence and replay
+
+- Credentials are supplied only through the approved sources in ADR 0014;
+  never in TOML plans or command-line password arguments by default.
+- Credentials must never appear in debug logs, events, findings, panic
+  messages, HTML/CSV/JSON reports, API responses, configuration snapshots or
+  replay records. Adapters use `SecretString`/redaction helpers and sanitized
+  adapter errors.
+- Live runs are persisted with a redacted configuration snapshot (credentials,
+  credential paths and secret-like fields removed) and redacted findings by
+  default. `--no-save` remains available.
+- Replay of live runs is disabled in the MVP: no automatic re-contact with real
+  targets. The local read-only API/dashboard can display redacted history only
+  and never executes audits.
+
+### TLS
+
+TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
+`ca_file` for private/test CAs, no insecure verifier in production paths.
+
+### Registration and crate boundary
+
+- Live runtime and built-in adapters live in the dedicated `ophydra-net` crate,
+  statically compiled and registered through `AdapterRegistry`; no dynamic
+  plugins or out-of-process loading (ADR 0012 Stages 2–3 remain closed).
+- `ophydra-core` remains pure domain/policy code without Tokio or network/TLS
+  dependencies; `ophydra-engine` remains orchestration; `ophydra-cli` composes
+  the registry.
+- `ophydra-net` is intended to become the eighth published crate when live
+  mode ships; the first publication requires a temporary crates.io token
+  registered in the sensitive-data process and removed afterwards.
+
+### Protocol waves
+
+- **Wave 1:** `http` (Basic and Form GET/POST over HTTP/HTTPS) and `ssh`.
+- **Wave 2:** `ftp`, `smb`, `rdp`, and database protocols.
+- Each adapter requires its own review, metadata, classification tests,
+  conformance coverage, local-lab tests and release notes before activation.
+
+## Gate checklist (required before any live adapter code ships)
 
 1. **Written authorization and scope:** documented authorized target set,
    ports, protocols, accounts and time window; abuse and misuse analysis.
 2. **Threat-model update:** new assets, trust boundaries, network attack
    surface, credential handling, logging/redaction and failure modes in
-   `docs/threat-model.md`.
-3. **Contract compliance:** adapter contract v2 (ADR 0009), capability
-   metadata, risk flags and versioned interface.
+   `docs/threat-model.md` (design completed; update per adapter).
+3. **Contract compliance:** adapter contract v2 (ADR 0009), live capability
+   metadata (`simulated = false`, `network_access = true`, transport,
+   authentication, determinism, risk flags, check modes) and versioned
+   interface.
 4. **Classification review:** protocol response classification table with
    false-positive/false-negative and misleading-peer tests; errors never map to
    `passed`/`failed`.
 5. **Transport security:** TLS per ADR 0011 where credentials or session data
    cross the network; certificate validation cannot be disabled in production
    paths.
-6. **Resource and pacing controls:** bounded concurrency, deadlines,
-   rate limits and lockout-aware circuit breaking tested.
+6. **Resource and pacing controls:** bounded concurrency, deadlines, rate
+   limits and lockout-aware circuit breaking tested under concurrency.
 7. **Secret handling:** no credentials in logs, events, findings, reports,
-   SQLite, panic output or config snapshots; dedicated secret provider
-   reviewed separately.
+   SQLite, panic output or config snapshots; credential sources reviewed under
+   ADR 0014.
 8. **Cancellation and shutdown:** future-drop cancellation and bounded
    shutdown verified against a deliberately hanging mock server.
-9. **Tests without external targets:** loopback mock-server integration tests
-   in CI; no real external targets, public hosts or third-party services in
-   CI or fixtures.
+9. **Tests without external targets:** loopback mock-server/lab integration
+   tests in CI; no real external targets, public hosts or third-party services
+   in CI or fixtures.
 10. **Conformance and fuzzing:** `ophydra-conformance` coverage for the adapter
     and fuzz targets for new parsers.
-11. **Maintainer approval:** an accepted adapter-specific ADR naming the
-    adapter, scope, limits, review date and approver, with release notes
-    stating live mode is opt-in.
-12. **Activation decision:** separate, explicit approval to enable the build
-    feature in published binaries; until then the code must be absent from
-    default builds.
+11. **Maintainer approval:** an accepted adapter-specific ADR or documented
+    review record naming the adapter, scope, limits, review date and approver,
+    with release notes stating live mode is opt-in.
+12. **Release activation:** live mode is activated in a release only after the
+    checklist above and CI/security review are green; release notes document
+    the activation and the runtime gates (`mode = "network"`, confirmed
+    authorization, explicit scope and `--authorized`).
 
 ## Review and revocation process
 
-1. Proposal issue and draft ADR (no code).
-2. Security review against the checklist above; findings recorded in the ADR.
-3. Maintainer decision: reject, request changes, or accept the adapter ADR
-   with explicit constraints.
-4. Feature-gated implementation behind the disabled `live-adapters` feature,
-   with loopback tests only.
-5. Separate activation approval before any release includes it.
-6. If a vulnerability or misuse issue appears, revoke activation in the next
-   release, document it in `SECURITY.md`/`CHANGELOG.md` and rotate any affected
-   credentials through the maintainer's sensitive-data process.
+1. Proposal issue/draft ADR for a new adapter (no code or with loopback-only
+   mock tests).
+2. Security review against the checklist above; findings recorded in the ADR
+   or review record.
+3. Maintainer decision: reject, request changes, or accept the adapter with
+   explicit constraints.
+4. Implementation with loopback/lab tests only.
+5. Release activation after checks are green.
+6. If a vulnerability or misuse issue appears, revoke live activation in the
+   next release, document it in `SECURITY.md`/`CHANGELOG.md` and rotate any
+   affected credentials through the maintainer's sensitive-data process.
 
 ## Consequences
 
-- Simulation remains the only mode in default builds; nothing in this ADR
-  changes current behaviour.
-- Future live work has explicit, public, reviewable criteria and cannot land
+- Current releases remain simulation-only until Phase 6 implementation lands;
+  nothing in this ADR alone changes runtime behaviour.
+- Live work has explicit, public, reviewable criteria and cannot land
   silently through a normal pull request.
-- The gate is deliberately conservative because the authorization and
+- The brief is explicitly amended to allow user-supplied credentials under
+  ADR 0014, while bundled lists, lockout evasion, stealth and unauthenticated
+  probing remain prohibited.
+- The gate is deliberately conservative because authorization and
   classification mistakes in this domain have real-world consequences.
