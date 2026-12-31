@@ -157,8 +157,8 @@ opt-in live HTTP/SSH mode with single-credential runtime input:
   `min_interval_ms` default 1000 (`0..=60000`, warning below 100), one attempt
   per target by default, mandatory `max_attempts`, per-target lockout/rate-limit
   circuit breaker, immediate cancellation; no stealth/evasion/proxies.
-- **TLS/runtime:** new static `ophydra-net` crate (eighth published crate when
-  live ships; first publication with temporary token registered/deleted),
+- **TLS/runtime:** new static `ophydra-net` crate (eighth publishable crate;
+  first publication with temporary token registered/deleted),
   `rustls` with verification always on and optional `ca_file`, pure-Rust SSH, no
   dynamic plugins. `ophydra-core`/`engine` stay free of TLS/network deps.
 - **Persistence/API:** live runs save redacted snapshots/findings only, no

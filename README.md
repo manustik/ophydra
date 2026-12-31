@@ -269,7 +269,7 @@ ophydra/
     ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
     ├── ophydra-report/        JSON, CSV and self-contained HTML report renderers
     ├── ophydra-store/         versioned SQLite audit history and migrations
-    ├── ophydra-net/           network runtime + HTTP/SSH adapters (publish = false pending first publish)
+    ├── ophydra-net/           network runtime + HTTP/SSH adapters (eighth crate; first publish via temporary token)
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
@@ -277,14 +277,16 @@ ADR 0009 (adapter contract v2 metadata) is accepted and implemented in
 v0.4.0. ADR 0012 Stage 1 (static external adapter author kit, guide and example)
 is accepted and implemented in v0.5.0. ADR 0013 (loopback-only, read-only local
 API/dashboard/metrics) is accepted and implemented in v0.6.0. The Phase 6 live
-mode decisions are accepted as design only: ADR 0010 (authorization/scope gate),
-ADR 0011 (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory
-policy). Phase 6C implemented the network-mode config/policy gates, engine
-scope/pacing/circuit-breaker enforcement and the TCP runtime; Phase 6D adds
-verified `rustls` TLS, the HTTP/SSH adapters, static CLI registration and
-single-credential runtime input. Multi-credential streaming sources and full
-credential display/redaction UX remain Phase 6E; `ophydra-net` stays
-`publish = false` until its first crates.io publication. ADR 0012 Stages 2–3
+mode decisions are accepted and implemented for Phase 6C/6D: ADR 0010
+(authorization/scope gate), ADR 0011 (`rustls` TLS) and ADR 0014 (credential,
+pacing and laboratory policy). Phase 6C implemented the network-mode
+config/policy gates, engine scope/pacing/circuit-breaker enforcement and the
+TCP runtime; Phase 6D adds verified `rustls` TLS, the HTTP/SSH adapters, static
+CLI registration and single-credential runtime input. Multi-credential
+streaming sources and full credential display/redaction UX remain Phase 6E;
+`ophydra-net` is the eighth publishable crate, with its first crates.io
+publication using a temporary maintainer token before Trusted Publishing
+applies. ADR 0012 Stages 2-3
 (manifest discovery, out-of-process plugins, optional WASM) remain **Proposed**
 and inactive; dynamic plugin loading is rejected.
 

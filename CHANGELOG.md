@@ -54,9 +54,10 @@ single-credential CLI execution.
 ### Changed
 
 - Workspace version and workspace path dependency versions bumped to `0.8.0`.
-- `ophydra-cli` now depends on `ophydra-net` (`publish = false` until the
-  eighth crate's first publication; release/crates.io publication requires a
-  temporary first-publish token per ADR 0014).
+- `ophydra-cli` now depends on `ophydra-net`; `ophydra-net` is publishable as
+  the eighth crate and added to the `publish-crates.yml` dependency order. Its
+  first crates.io publication requires a temporary maintainer token
+  (registered/deleted per ADR 0014), after which Trusted Publishing applies.
 - `ophydra-net` adds `rustls`, `tokio-rustls`, `webpki-roots`, `russh`,
   `async-trait` and `serde` dependencies (PEM CA parsing uses
   `rustls-pki-types`, avoiding the unmaintained `rustls-pemfile`); `deny.toml`

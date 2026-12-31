@@ -125,9 +125,9 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
 - `ophydra-core` remains pure domain/policy code without Tokio or network/TLS
   dependencies; `ophydra-engine` remains orchestration; `ophydra-cli` composes
   the registry.
-- `ophydra-net` is intended to become the eighth published crate when live
-  mode ships; the first publication requires a temporary crates.io token
-  registered in the sensitive-data process and removed afterwards.
+- `ophydra-net` is the eighth publishable crate; the first publication
+  requires a temporary crates.io token registered in the sensitive-data
+  process and removed afterwards, after which Trusted Publishing applies.
 
 ### Protocol waves
 

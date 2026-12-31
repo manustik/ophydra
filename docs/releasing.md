@@ -76,15 +76,22 @@ push. It uses crates.io Trusted Publishing (GitHub OIDC) and stores no token.
    publication of a brand-new crate requires a crates.io account/API token;
    if an API token is created, register it in the sensitive-data registry and
    never commit it). Crates in dependency order (including dev-dependencies):
-   `ophydra-core`, `ophydra-conformance`, `ophydra-lab`, `ophydra-engine`,
-   `ophydra-report`, `ophydra-store`, `ophydra-cli`.
-2. For each crate, open crates.io → crate → **Settings → Trusted Publishing**
+   `ophydra-core`, `ophydra-net`, `ophydra-conformance`, `ophydra-lab`,
+   `ophydra-engine`, `ophydra-report`, `ophydra-store`, `ophydra-cli`.
+2. First publication of `ophydra-net` (v0.8.0) is manual: use a short-lived
+   crates.io API token (registered in the sensitive-data registry, never
+   committed), run `cargo publish -p ophydra-net --locked` from the reviewed
+   release tag, then revoke/delete the token and remove it from the registry.
+   The `publish-crates.yml` job does not need the token: once the crate exists,
+   configure Trusted Publishing for it and the workflow skips the already
+   published version in dependency order.
+3. For each crate, open crates.io → crate → **Settings → Trusted Publishing**
    and add a GitHub publisher:
    - repository: `manustik/ophydra`
    - workflow filename: `publish-crates.yml`
    - environment: leave empty (or configure a protected environment and add
      it to both crates.io and the workflow job).
-3. Ensure each crate's `readme`, `description`, `license` and `repository`
+4. Ensure each crate's `readme`, `description`, `license` and `repository`
    metadata is present (already configured in the manifests).
 
 ### Publishing a release tag
@@ -115,5 +122,6 @@ Before the first real publication, verify packaging locally with
 - Never commit tokens, certificates, private keys or `.env` files; register
   any newly created secret in the maintainer's sensitive-data registry.
 - Release notes and archives contain only synthetic data and public docs.
-- Live adapters, TLS code and plugin loading remain gated by ADRs 0010–0012
-  and must not be enabled as part of a routine release.
+- Additional live adapters, credential-model changes and plugin loading remain
+  gated by ADRs 0010-0014 and are never enabled as part of a routine release;
+  the reviewed Phase 6D HTTP/SSH adapters and verified TLS are part of v0.8.0.

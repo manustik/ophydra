@@ -8,7 +8,6 @@ repository.workspace = true
 authors.workspace = true
 description = "Network runtime and built-in HTTP/SSH adapters for Ophydra live mode"
 readme = "../../README.md"
-publish = false
 
 [dependencies]
 async-trait.workspace = true

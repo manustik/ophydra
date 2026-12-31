@@ -118,8 +118,9 @@ It provides:
 
 Both adapters require a runtime `Credential`, declare `network_access = true`
 and are statically registered in `ophydra-cli` alongside the simulator. The
-crate remains `publish = false` until its first crates.io publication (temporary
-publish token per ADR 0014).
+crate is the eighth publishable workspace crate; its first crates.io
+publication uses a temporary maintainer token, after which Trusted Publishing
+applies (ADR 0014).
 
 ### `ophydra-conformance`
 
@@ -297,9 +298,9 @@ rendered from the stored `AuditResult` without re-executing anything.
   `rate_limited`), finalizing pending attempts for that endpoint without
   launching them. No stealth/evasion/proxies.
 - **Static crate `ophydra-net`:** holds the runtime plus built-in `http`/`ssh`
-  adapters registered statically in `ophydra-cli`; it becomes the eighth
-  published crate when live mode is published (first publication with a
-  temporary maintainer token registered/deleted). `ophydra-core` stays free of
+  adapters registered statically in `ophydra-cli`; it is the eighth publishable
+  crate (first publication with a temporary maintainer token
+  registered/deleted). `ophydra-core` stays free of
   Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
   deadlines, cancellation and panic isolation. No dynamic plugins.
 - **Credentials (6D partial):** `Credential` in core with redacted
