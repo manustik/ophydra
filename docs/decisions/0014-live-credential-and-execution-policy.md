@@ -1,6 +1,6 @@
 # ADR 0014: Live credential, pacing and laboratory policy
 
-- **Status:** Accepted decision package for Phase 6 - Phase 6C foundation (runtime, pacing, breaker, gates) delivered in v0.7.0; Phase 6D (TLS, HTTP/SSH adapters, single-credential runtime input) delivered in v0.8.0; Phase 6E (lazy streaming credential sources, bounded deduplication, stop/continue and ephemeral `--show-credentials`) delivered in v0.9.0; Phase 6F local hardening/fuzz/benchmark harness delivered in v0.10.0, with external Docker/Hydra validation tracked in issues
+- **Status:** Accepted decision package for Phase 6 - Phase 6C foundation (runtime, pacing, breaker, gates) delivered in v0.7.0; Phase 6D (TLS, HTTP/SSH adapters, single-credential runtime input) delivered in v0.8.0; Phase 6E (lazy streaming credential sources, bounded deduplication, stop/continue and ephemeral `--show-credentials`) delivered in v0.9.0; Phase 6F local hardening/fuzz/benchmark harness delivered in v0.10.0, with external Docker/Hydra validation tracked in issues; Phase 7 wave-2 control-only FTP adapter delivered in v0.11.0
 - **Date:** 2026-12-31
 - **Phase:** 6 (Live auditing)
 
@@ -111,7 +111,10 @@ Follow ADR 0010:
 ### 6. Protocol waves
 
 - **Wave 1:** `http` (Basic and Form GET/POST over HTTP/HTTPS) and `ssh`.
-- **Wave 2:** `ftp`, `smb`, `rdp`, and database protocols.
+- **Wave 2:** `ftp`, `smb`, `rdp`, and database protocols. `ftp` was delivered
+  in v0.11.0 as a control-only plaintext `USER`/`PASS` adapter (strict options,
+  bounded reply parsing, `421` rate-limit classification, no data channel/file
+  transfer); `smb`, `rdp` and database protocols remain future.
 - Each adapter gets its own review, contract v2 live metadata, response
   classification table, conformance suite coverage, local-lab integration
   tests, cancellation/timeout tests and release notes before activation.

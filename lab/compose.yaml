@@ -23,6 +23,21 @@ services:
     ports:
       - "127.0.0.1:2222:22"
 
+  ftp:
+    build:
+      context: ./ftp
+    image: ophydra-lab-ftp:local
+    ports:
+      - "127.0.0.1:2121:2121"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      LAB_FTP_PORT: "2121"
+      PYTHONDONTWRITEBYTECODE: "1"
+
   hydra:
     image: vanhauser/hydra:latest
     profiles:

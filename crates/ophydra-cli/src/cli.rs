@@ -73,9 +73,10 @@ impl From<LogLevel> for tracing::Level {
     about = "Authorized authentication security auditing framework (simulation by default)",
     long_about = "Ophydra is an open-source framework for authorized network authentication \
 security auditing.\n\nOphydra runs simulation by default and never performs network access \
-unless live mode is explicitly enabled. Opt-in live HTTP/SSH checks require mode = \"network\", \
+unless live mode is explicitly enabled. Opt-in live HTTP/SSH/FTP checks require mode = \"network\", \
 confirmed authorization, a non-empty network scope, --authorized and user-supplied runtime \
-credentials. Credential lists are never bundled or downloaded, and passwords are only accepted \
+credentials. FTP is plaintext and intended only for authorized legacy targets or the local \
+synthetic lab. Credential lists are never bundled or downloaded, and passwords are only accepted \
 via files or stdin, never argv.",
     after_help = "Exit codes:\n  0  success (or configuration is valid)\n  1  configuration is invalid\n  2  operational or runtime failure\n\n\
 Environment:\n  OPHYDRA_DB  Overrides the default SQLite history database path"

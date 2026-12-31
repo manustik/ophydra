@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Network runtime and built-in HTTP/SSH adapters for Ophydra live mode"
+description = "Network runtime and built-in HTTP/SSH/FTP adapters for Ophydra live mode"
 readme = "../../README.md"
 
 [dependencies]

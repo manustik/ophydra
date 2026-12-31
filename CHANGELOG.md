@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+Phase 7 wave-2 FTP adapter: control-only plaintext `USER`/`PASS` authentication
+checks with strict options, bounded reply parsing, rate-limit classification
+and a synthetic loopback lab service.
+
+### Added
+
+- **Built-in `ftp` adapter (`ophydra-net`):** `FtpAdapter` with strict
+  `{ host, port }` options, contract v2 live metadata (`TransportKind::Tcp`,
+  password auth), required runtime credential, scope-checked `connect_tcp`,
+  30 s connect / 10 s IO timeouts and cancel-safe socket drop. Performs only
+  the control-channel `220` greeting, `USER`/`PASS` exchange and never opens a
+  data connection or transfers files.
+- **FTP response classification and safety:** bounded multiline reply parser
+  (16 KiB total, 64 lines, 16 KiB buffer), `230` accepted, `430`/`530`
+  rejected, `421` rate-limited/lockout (opens the per-endpoint breaker),
+  `4xx` unavailable, `5xx`/malformed/unexpected protocol errors, plus
+  credential username/password control-character and 1024-byte validation
+  before connecting. Errors include status codes only, never credentials or
+  server text.
+- **Static CLI registration and config:** `ftp` registered in `ophydra-cli`
+  alongside `http`/`ssh`/`simulator`; `examples/network-ftp-lab.toml` and
+  `crates/ophydra-cli/tests/fixtures/network_ftp.toml`; CLI config-validate and
+  missing-credential tests for the new adapter.
+- **Synthetic FTP lab service:** `lab/ftp/server.py` + Dockerfile (control-only
+  Python service, two synthetic users, no data channel, no credential logging),
+  Compose wiring on `127.0.0.1:2121:2121` with read-only/cap-drop/no-new-privs;
+  `lab/scripts/smoke.py` checks the FTP banner; `lab/scripts/benchmark.py`
+  supports `--mode ftp` for Ophydra and Hydra (Compose `ftp` host/internal
+  port 2121 or host Hydra binary) plus `--ftp-port`.
+- **Tests:** loopback FTP control-server tests for accepted/rejected USER and
+  PASS, multiline greeting, `421` banner/PASS rate-limit mapping, malformed
+  reply protocol error and control-character injection rejected before connect;
+  unit tests for options, argument validation and reply parsing. The lab FTP
+  server and benchmark `--mode ftp` were also verified locally outside Docker
+  against the compiled CLI (`lab/ftp/server.py` on 127.0.0.1:2121).
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.11.0`.
+- README, architecture, threat model, roadmap (new Phase 7), SECURITY,
+  CONTRIBUTING, ADR 0010/0014 implementation notes, adapters guide, releasing
+  notes, lab README and CLI help now document the wave-2 FTP adapter and its
+  plaintext/control-only scope.
+- FTP Docker Compose/live/Hydra validation remains external validation tracked
+  in repository issues (no Docker/Hydra in the maintainer environment).
+
 ## [0.10.0] - 2026-12-31
 
 Phase 6F — hardening, credential-parser fuzzing and manual local-lab benchmark

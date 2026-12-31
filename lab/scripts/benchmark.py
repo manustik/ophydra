@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual benchmark harness for the local Ophydra HTTP/SSH lab.
+"""Manual benchmark harness for the local Ophydra HTTP/SSH/FTP lab.
 
 Runs the compiled `ophydra` binary against the loopback lab services and
 optionally invokes the official THC Hydra client (host binary or the optional
@@ -36,7 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PASSWORD_FILE = REPO_ROOT / "lab" / "fixtures" / "passwords.txt"
 COMPOSE_FILE = REPO_ROOT / "lab" / "compose.yaml"
 
-MODES = ("http-basic", "http-form-post", "http-form-get", "ssh")
+MODES = ("http-basic", "http-form-post", "http-form-get", "ssh", "ftp")
 
 
 def default_ophydra_binary() -> Path:
@@ -108,6 +108,7 @@ def render_config(
     *,
     http_port: int,
     ssh_port: int,
+    ftp_port: int,
     max_attempts: int,
     min_interval_ms: int,
     ssh_fingerprint: str | None,
@@ -124,6 +125,10 @@ def render_config(
             f'host = "127.0.0.1"\nport = {port}\n'
             f'server_fingerprint = "{ssh_fingerprint}"\n'
         )
+    elif mode == "ftp":
+        port = ftp_port
+        adapter = "ftp"
+        options = f'host = "127.0.0.1"\nport = {port}\n'
     else:
         port = http_port
         adapter = "http"
@@ -188,6 +193,7 @@ def run_ophydra(
                 args.mode,
                 http_port=args.http_port,
                 ssh_port=args.ssh_port,
+                ftp_port=args.ftp_port,
                 max_attempts=max_attempts,
                 min_interval_ms=args.min_interval_ms,
                 ssh_fingerprint=ssh_fingerprint,
@@ -261,8 +267,15 @@ def run_ophydra(
 
 def hydra_command(args: argparse.Namespace, password_file: Path, hydra_binary: str | None) -> list[str]:
     use_compose = hydra_binary is None
-    target_host = "http" if args.mode.startswith("http") else "ssh"
-    target_port = 8080 if args.mode.startswith("http") else 22
+    if args.mode.startswith("http"):
+        target_host = "http"
+        target_port = 8080
+    elif args.mode == "ssh":
+        target_host = "ssh"
+        target_port = 22
+    else:
+        target_host = "ftp"
+        target_port = 2121
     if use_compose:
         if password_file.resolve() != DEFAULT_PASSWORD_FILE.resolve():
             raise SystemExit(
@@ -284,7 +297,12 @@ def hydra_command(args: argparse.Namespace, password_file: Path, hydra_binary: s
     else:
         prefix = [hydra_binary]
         target_host = "127.0.0.1"
-        target_port = args.http_port if args.mode.startswith("http") else args.ssh_port
+        if args.mode.startswith("http"):
+            target_port = args.http_port
+        elif args.mode == "ssh":
+            target_port = args.ssh_port
+        else:
+            target_port = args.ftp_port
         password_arg = str(password_file.resolve())
 
     base = [*prefix, "-l", args.user, "-P", password_arg, "-s", str(target_port), target_host]
@@ -294,7 +312,9 @@ def hydra_command(args: argparse.Namespace, password_file: Path, hydra_binary: s
         return [*base, "http-post-form", "/login:username=^USER^&password=^PASS^:F=Login failed"]
     if args.mode == "http-form-get":
         return [*base, "http-get-form", "/login:username=^USER^&password=^PASS^:F=Login failed"]
-    return [*base, "ssh"]
+    if args.mode == "ssh":
+        return [*base, "ssh"]
+    return [*base, "ftp"]
 
 
 def run_hydra(
@@ -353,6 +373,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--http-port", type=int, default=8080)
     parser.add_argument("--ssh-port", type=int, default=2222)
+    parser.add_argument("--ftp-port", type=int, default=2121)
     parser.add_argument("--user", default="labuser")
     parser.add_argument("--password-file", type=Path, default=DEFAULT_PASSWORD_FILE)
     parser.add_argument("--min-interval-ms", type=int, default=0)
@@ -384,7 +405,13 @@ def main() -> int:
         raise SystemExit("--max-attempts must be > 0")
     if args.host != "127.0.0.1":
         raise SystemExit("the lab benchmark only targets 127.0.0.1 (loopback lab only)")
-    check_loopback_service(args.host, args.ssh_port if args.mode == "ssh" else args.http_port)
+    if args.mode == "ssh":
+        target_port = args.ssh_port
+    elif args.mode == "ftp":
+        target_port = args.ftp_port
+    else:
+        target_port = args.http_port
+    check_loopback_service(args.host, target_port)
 
     ssh_fingerprint = args.ssh_fingerprint
     if args.mode == "ssh" and not ssh_fingerprint:

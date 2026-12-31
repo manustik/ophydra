@@ -1,6 +1,6 @@
 # ADR 0010: Live adapter security and authorization review gate
 
-- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the foundation, Phase 6D delivered the reviewed wave-1 `http`/`ssh` adapters with static CLI registration and Phase 6E delivered lazy streaming multi-credential input (v0.9.0)
+- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the foundation, Phase 6D delivered the reviewed wave-1 `http`/`ssh` adapters, Phase 6E delivered lazy streaming multi-credential input (v0.9.0), Phase 6F hardened/fuzzed the credential path (v0.10.0) and Phase 7 added the reviewed wave-2 control-only `ftp` adapter (v0.11.0)
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 - **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`,
@@ -256,3 +256,23 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
   rejection. `--continue-after-found` and `--show-credentials` are network-mode
   only; `--show-credentials` emits ephemeral stdout only (JSON
   `discovered_credentials`), never history/reports/events/logs.
+
+## Implementation notes (v0.11.0 - Phase 7 wave-2 FTP adapter review)
+
+- `FtpAdapter` (`ftp`) in `ophydra-net` adds strict `{ host, port }` options,
+  contract v2 live metadata (`TransportKind::Tcp`, password auth), required
+  runtime credential, scope-checked `connect_tcp`, 30 s connect / 10 s IO
+  timeouts and cancel-safe socket drop. It performs only control-channel
+  `USER`/`PASS` and never sends data-channel commands or transfers files;
+  plaintext FTP is restricted to explicitly authorized legacy targets/local
+  lab.
+- Response parsing is bounded (16 KiB total, 64 lines) and classifies `220`
+  greeting/`230` accepted, `430`/`530` rejected, `421` rate-limit/lockout
+  (`rate_limited`, opening the per-endpoint breaker), `4xx` unavailable and
+  `5xx`/malformed/unexpected protocol errors; credential username/password
+  control characters and overlong values are rejected before connecting.
+- Loopback tests cover accepted/rejected, multiline greeting, `421` banner and
+  PASS, malformed replies and injection rejection; CLI registers `ftp`
+  statically; `lab/ftp` is a synthetic control-only Python lab service with
+  Compose wiring, smoke support, benchmark support and loopback local
+  verification. Docker/Hydra validation is tracked in repository issues.

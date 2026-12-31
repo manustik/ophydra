@@ -1,11 +1,14 @@
-//! Network runtime and built-in live adapters for Ophydra (Phase 6C/6D).
+//! Network runtime and built-in live adapters for Ophydra (Phase 6C/6D/7).
 //!
 //! This crate isolates outbound network code from `ophydra-core`, the engine
 //! and the simulator (ADR 0010/0011/0014). It provides scope-checked DNS
-//! resolution, cancel-safe TCP/TLS connectors and the built-in HTTP and SSH
-//! password authentication adapters. TLS verification is always enabled.
+//! resolution, cancel-safe TCP/TLS connectors and the built-in HTTP, SSH and
+//! FTP password authentication adapters. TLS verification is always enabled;
+//! the control-only FTP adapter is plaintext and intended for explicitly
+//! authorized targets or the local synthetic lab.
 
 mod error;
+mod ftp;
 mod http;
 mod ssh;
 mod tls;
@@ -17,6 +20,7 @@ use ophydra_core::scope::{NetworkScope, NetworkTarget, NetworkTransport};
 use tokio::net::{TcpStream, lookup_host};
 
 pub use error::NetworkRuntimeError;
+pub use ftp::FtpAdapter;
 pub use http::HttpAdapter;
 pub use ssh::SshAdapter;
 pub use tls::connect_tls;

@@ -76,15 +76,17 @@ external targets, persistence, API, dashboard, plugin loading.
 
 - ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
   only).
-- **ADR 0010: Accepted; Phases 6C/6D/6E implemented** — network mode
-  gates/scope enforcement, wave-1 HTTP/SSH adapters and streaming runtime
-  credentials registered in the CLI.
+- **ADR 0010: Accepted; Phases 6C–6F and Phase 7 FTP implemented** — network
+  mode gates/scope enforcement, wave-1 HTTP/SSH and wave-2 control-only FTP
+  adapters, and streaming runtime credentials registered in the CLI.
 - **ADR 0011: Accepted and implemented in Phase 6D** — `rustls` TLS in
   `ophydra-net` with verified roots and optional `ca_file`.
-- **ADR 0014: Accepted; Phases 6C/6D/6E implemented** — lazy multi-credential
-  streaming (user/password files, stdin password, colon/CSV/TSV pair files,
-  bounded deduplication), stop-on-first-success/continue, `max_attempts` cap,
-  pacing/rate-limit breaker and ephemeral `--show-credentials`.
+- **ADR 0014: Accepted; Phases 6C/6D/6E/6F and Phase 7 FTP implemented** — lazy
+  multi-credential streaming (user/password files, stdin password, colon/CSV/
+  TSV pair files, bounded deduplication), stop-on-first-success/continue,
+  `max_attempts` cap, pacing/rate-limit breaker, ephemeral
+  `--show-credentials`, credential-parser fuzzing and the wave-2 control-only
+  `ftp` adapter (plaintext, authorized/lab only).
 - ADR 0012 Stages 2-3: Proposed; no dynamic plugin loading active.
 
 ## Phase 3 — Persistence and reporting (v0.3.0, delivered)
@@ -170,7 +172,8 @@ and v0.10.0 adds hardening/fuzzing and the manual lab benchmark harness:
   credential/path storage; live replay disabled in MVP; `--show-credentials`
   explicit ephemeral output; local API remains read-only/no execution.
 - **Protocol waves:** wave 1 `http` (Basic/Form GET/POST over HTTP/HTTPS) and
-  `ssh`; wave 2 `ftp`, `smb`, `rdp` and database protocols.
+  `ssh`; wave 2 `ftp` (control-only plaintext USER/PASS delivered in v0.11.0),
+  with `smb`, `rdp` and database protocols remaining future reviewed work.
 - **Laboratory:** own `lab/` Docker Compose with standard images, synthetic
   credentials, loopback/isolated network and optional official
   `vanhauser/hydra` container for manual benchmarks; no AGPL/GPL code copied;
@@ -204,6 +207,20 @@ Implementation order:
    for manual Ophydra-vs-Hydra runs. External Docker Compose smoke, streaming
    live end-to-end and Hydra benchmark execution require Docker/Hydra and are
    tracked in repository issues (not falsely claimed as locally run).
+
+## Phase 7 - Wave 2 protocol adapters (FTP delivered; SMB/RDP/DBs future)
+
+- **FTP adapter (delivered in v0.11.0):** built-in `ftp` in `ophydra-net`
+  (strict `{ host, port }` options, plaintext control-channel `USER`/`PASS`
+  only, no data channel/file transfer, bounded multiline reply parsing,
+  `230`/`430`/`530`/`421`/`4xx`/`5xx` classification, credential
+  control-character rejection and scope/pacing/breaker integration), static CLI
+  registration, loopback tests and a synthetic control-only `lab/ftp` Compose
+  service; `lab/scripts/smoke.py` and `lab/scripts/benchmark.py` support FTP.
+  Docker/Hydra live validation remains tracked in repository issues.
+- **Future wave 2:** `smb`, `rdp` and database protocols each require their
+  own adapter review under ADR 0010/0014, threat-model update, classification
+  tests, lab service and loopback tests before activation.
 
 Each phase requires ADRs for decisions with long-term impact and a threat
 model update before widening the security boundary.
