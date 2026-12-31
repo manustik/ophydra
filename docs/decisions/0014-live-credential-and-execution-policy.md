@@ -139,9 +139,9 @@ Follow ADR 0010:
 ### 8. Implementation order
 
 1. **6A — Decide/record:** ADR 0010/0011/0014 accepted, threat model and docs
-   updated (this change).
+   updated (delivered).
 2. **6B — Local lab:** Compose lab for HTTP/SSH, synthetic credentials and
-   optional Hydra client.
+   optional Hydra client (delivered under `lab/`).
 3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
    enforcement in policy/engine, budgets/pacing/circuit breaker.
 4. **6D — First adapters:** HTTP (Basic/Form GET/POST) and SSH with

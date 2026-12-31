@@ -90,6 +90,11 @@ Linux and Windows builds.
   `crates/ophydra-cli/src/commands/serve.rs` and the real-socket smoke test in
   `crates/ophydra-cli/tests/serve.rs`; add tests for new routes, headers, error
   shapes or escaping rules.
+- Local live-adapter smoke tests against the Phase 6B lab are manual:
+  `lab/README.md` documents `docker compose -f lab/compose.yaml up -d --build`
+  and `python lab/scripts/smoke.py`; lab ports are loopback-only and fixtures
+  are synthetic. Do not add real credentials, real targets or external CI
+  dependencies on Docker/Hydra.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
@@ -190,7 +195,7 @@ adapter-contract changes. Keep `docs/architecture.md`, `docs/json-output.md`,
    resolved review conversations, linear history (squash or rebase only), no
    force pushes and no branch deletion. Head branches are deleted on merge.
 6. **Sensitive paths:** pull requests touching `.github/**`, `crates/**`,
-   `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+   `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `lab/**`, `Cargo.toml`, `Cargo.lock`, `deny.toml`,
    `rust-toolchain.toml`, `rustfmt.toml`, `SECURITY.md`, `CONTRIBUTING.md`,
    `LICENSE`, `.gitattributes`, `.gitignore`, `docs/json-output.md`,
    `docs/schema/**`, `docs/releasing.md`, `docs/adapters.md`,

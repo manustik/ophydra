@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Phase 6B local test lab (`lab/`):** loopback-only Docker Compose services
+  with synthetic fixtures for HTTP Basic, HTTP Form (GET/POST) and SSH
+  (`python:3.12-alpine`, `alpine:3.20`), `lab/scripts/smoke.py` and an optional
+  `hydra` Compose profile using the official `vanhauser/hydra:latest` image for
+  manual comparison. No live Ophydra adapter code, no real credentials and no
+  AGPL/GPL code copies; `lab/**` added to `security-guard` sensitive paths and
+  documented in README, architecture, roadmap, SECURITY, CONTRIBUTING and
+  `lab/README.md`.
+
 ### Changed
 
 - **Phase 6 live-mode decisions accepted (design only; no code yet):**

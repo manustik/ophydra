@@ -278,10 +278,13 @@ rendered from the stored `AuditResult` without re-executing anything.
   wave 2 `ftp`, `smb`, `rdp`, database protocols. Each adapter requires its own
   review, live metadata, classification tests, conformance and loopback/lab
   tests before activation.
-- **Lab:** repository `lab/` Compose using standard images and synthetic
-  credentials on loopback/isolated network, optional official
-  `vanhauser/hydra` container for manual benchmarks; no Hydra (AGPL-3.0) or
-  Legba (GPL-3.0) code/config copied; CI uses loopback mocks only.
+- **Lab (Phase 6B delivered):** repository `lab/` Compose uses standard images
+  (`python:3.12-alpine`, `alpine:3.20`) and synthetic credentials on loopback
+  host ports (`127.0.0.1:8080` HTTP Basic/Form GET/POST, `127.0.0.1:2222` SSH);
+  optional official `vanhauser/hydra` container profile for manual benchmarks;
+  smoke script in `lab/scripts/smoke.py`; no Hydra (AGPL-3.0) or Legba
+  (GPL-3.0) code/config copied; CI uses loopback mocks only and does not require
+  Docker.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit
@@ -346,6 +349,10 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Engine integration tests with synthetic adapters and paused Tokio time:
   `crates/ophydra-engine/tests/engine.rs`.
 - Simulator tests: `crates/ophydra-lab/tests/simulator.rs`.
+- Local live-mode lab (Phase 6B): `lab/` contains loopback-only Compose
+  services for HTTP Basic/Form and SSH with synthetic fixtures, an optional
+  Hydra container profile and `lab/scripts/smoke.py`; it is manual/local and not
+  required by CI.
 - Adapter conformance suite: `ophydra-conformance` with its own contract
   tests using synthetic good/bad adapters, plus the simulator conformance
   test in `crates/ophydra-lab/tests/conformance.rs`.
