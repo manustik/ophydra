@@ -5,16 +5,23 @@ use std::sync::Arc;
 use anyhow::Context;
 use ophydra_engine::AdapterRegistry;
 use ophydra_lab::SimulatedAuthAdapter;
+use ophydra_net::{HttpAdapter, SshAdapter};
 
-/// Builds the registry with the adapters linked into this binary.
+/// Builds the registry with the adapters statically linked into this binary.
 ///
-/// Current release binaries register only the deterministic simulator. Live
-/// built-in adapters from `ophydra-net` will be registered in Phase 6D after
-/// their per-adapter review (ADR 0010).
+/// The deterministic simulator is available in laboratory mode; `http` and
+/// `ssh` live adapters are only accepted in gated network mode with a runtime
+/// credential and explicit network scope (ADR 0010/0014).
 pub fn build_registry() -> anyhow::Result<AdapterRegistry> {
     let mut registry = AdapterRegistry::new();
-    registry
-        .register(Arc::new(SimulatedAuthAdapter::new()))
-        .context("failed to register built-in adapters")?;
+    for adapter in [
+        Arc::new(SimulatedAuthAdapter::new()) as Arc<dyn ophydra_core::traits::ProtocolAdapter>,
+        Arc::new(HttpAdapter::new()) as Arc<dyn ophydra_core::traits::ProtocolAdapter>,
+        Arc::new(SshAdapter::new()) as Arc<dyn ophydra_core::traits::ProtocolAdapter>,
+    ] {
+        registry
+            .register(adapter)
+            .context("failed to register built-in adapters")?;
+    }
     Ok(registry)
 }

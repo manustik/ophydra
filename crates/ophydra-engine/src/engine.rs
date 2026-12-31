@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ophydra_core::credentials::Credential;
 use ophydra_core::events::{EventKind, EventSink};
 use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{
@@ -56,10 +57,24 @@ impl Engine {
         control: &RunControl,
         sink: &dyn EventSink,
     ) -> Result<AuditResult, EngineError> {
+        self.run_with_credential(plan, policy, control, sink, None)
+            .await
+    }
+
+    /// Validates, authorizes and executes a plan with an optional runtime
+    /// credential for live authentication adapters.
+    pub async fn run_with_credential(
+        &self,
+        plan: &AuditPlan,
+        policy: &ScopePolicy,
+        control: &RunControl,
+        sink: &dyn EventSink,
+        credential: Option<Credential>,
+    ) -> Result<AuditResult, EngineError> {
         let run_id = AuditRunId::generate();
         let mut lifecycle = Lifecycle::begin(run_id, sink)?;
 
-        let validated = self.validate(plan, policy);
+        let validated = self.validate(plan, policy, credential.as_ref());
         let Validated {
             adapter,
             authorized,
@@ -79,6 +94,8 @@ impl Engine {
             run_id,
             adapter: authorized.plan().adapter.clone(),
             mode: authorized.mode(),
+            network_scope: (authorized.mode() == ExecutionMode::Network)
+                .then(|| authorized.network_scope().clone()),
         };
         let network = (authorized.mode() == ExecutionMode::Network).then_some(NetworkExecution {
             scope: authorized.network_scope(),
@@ -91,6 +108,7 @@ impl Engine {
             &targets,
             authorized.budget(),
             network,
+            credential,
             control.token(),
             sink,
         )
@@ -111,7 +129,12 @@ impl Engine {
         ))
     }
 
-    fn validate(&self, plan: &AuditPlan, policy: &ScopePolicy) -> Result<Validated, EngineError> {
+    fn validate(
+        &self,
+        plan: &AuditPlan,
+        policy: &ScopePolicy,
+        credential: Option<&Credential>,
+    ) -> Result<Validated, EngineError> {
         let adapter = self
             .registry
             .get(&plan.adapter)
@@ -132,6 +155,11 @@ impl Engine {
                 adapter: plan.adapter.clone(),
                 mode: policy.mode(),
                 network_access,
+            });
+        }
+        if adapter.requires_credential() && credential.is_none() {
+            return Err(EngineError::CredentialRequired {
+                adapter: plan.adapter.clone(),
             });
         }
         for target in &plan.targets {

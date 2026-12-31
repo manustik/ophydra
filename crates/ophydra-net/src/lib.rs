@@ -1,11 +1,14 @@
-//! Network runtime for Ophydra live adapters (Phase 6C).
+//! Network runtime and built-in live adapters for Ophydra (Phase 6C/6D).
 //!
 //! This crate isolates outbound network code from `ophydra-core`, the engine
-//! and the simulator (ADR 0010/0011/0014). It currently provides scope-checked
-//! DNS resolution and a cancel-safe TCP connector; TLS and protocol adapters
-//! are added in Phase 6D. The crate is not linked into current CLI binaries.
+//! and the simulator (ADR 0010/0011/0014). It provides scope-checked DNS
+//! resolution, cancel-safe TCP/TLS connectors and the built-in HTTP and SSH
+//! password authentication adapters. TLS verification is always enabled.
 
 mod error;
+mod http;
+mod ssh;
+mod tls;
 
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -14,6 +17,9 @@ use ophydra_core::scope::{NetworkScope, NetworkTarget, NetworkTransport};
 use tokio::net::{TcpStream, lookup_host};
 
 pub use error::NetworkRuntimeError;
+pub use http::HttpAdapter;
+pub use ssh::SshAdapter;
+pub use tls::connect_tls;
 
 /// Resolves and authorizes a network target.
 ///
@@ -50,7 +56,8 @@ pub async fn resolve_and_authorize(
 ///
 /// Scope authorization and DNS resolution happen inside the timeout, and the
 /// future is cancel-safe: dropping it closes any pending connection attempt.
-/// TLS transport is rejected here; Phase 6D wraps the TCP stream with `rustls`.
+/// For `tls` targets this returns the raw TCP stream for [`connect_tls`] to
+/// wrap; `udp` is rejected.
 pub async fn connect_tcp(
     scope: &NetworkScope,
     target: &NetworkTarget,

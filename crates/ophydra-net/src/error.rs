@@ -10,9 +10,33 @@ pub enum NetworkRuntimeError {
     /// The target was denied by the authorized network scope.
     #[error("network target denied by scope: {0}")]
     ScopeDenied(#[from] NetworkScopeViolation),
-    /// The target transport is not supported by a stream connector.
-    #[error("transport `{0}` is not supported by the TCP connector")]
+    /// The target transport is not supported by a connector.
+    #[error("transport `{0}` is not supported by this connector")]
     UnsupportedTransport(NetworkTransport),
+    /// The target transport does not match the connector requirement.
+    #[error("expected `{expected}` transport but target uses `{actual}`")]
+    InvalidTransport {
+        /// Transport required by the connector.
+        expected: NetworkTransport,
+        /// Transport declared by the target.
+        actual: NetworkTransport,
+    },
+    /// A configured CA file could not be loaded or contained no certificates.
+    #[error("invalid CA file: {detail}")]
+    InvalidCaFile {
+        /// Sanitized failure reason.
+        detail: String,
+    },
+    /// TLS setup or handshake failed.
+    #[error("TLS failure for `{host}:{port}`: {detail}")]
+    Tls {
+        /// Target hostname.
+        host: String,
+        /// Target port.
+        port: u16,
+        /// Sanitized failure reason.
+        detail: String,
+    },
     /// DNS resolution failed.
     #[error("failed to resolve `{host}:{port}`: {detail}")]
     Resolution {
@@ -57,8 +81,11 @@ impl NetworkRuntimeError {
     pub fn to_adapter_error(&self) -> AdapterError {
         let category = match self {
             Self::ScopeDenied(_) => ErrorCategory::PolicyDenied,
-            Self::UnsupportedTransport(_) => ErrorCategory::Configuration,
+            Self::UnsupportedTransport(_)
+            | Self::InvalidTransport { .. }
+            | Self::InvalidCaFile { .. } => ErrorCategory::Configuration,
             Self::Timeout { .. } => ErrorCategory::Timeout,
+            Self::Tls { .. } => ErrorCategory::Protocol,
             Self::Resolution { .. } | Self::NoAddresses { .. } | Self::Connect { .. } => {
                 ErrorCategory::Unavailable
             }

@@ -9,14 +9,15 @@ GitHub Security Advisories, never as public issues or pull requests.
 
 ## Ground rules
 
-- Ophydra is for **authorized** security auditing. Current releases remain
-  simulation-only; live protocol adapters and outbound network/TLS code may
-  only be added under the accepted ADR 0010 (authorization/scope gate), ADR
-  0011 (`rustls` TLS) and ADR 0014 (credential, pacing and lab policy), with
-  per-adapter review and maintainer approval. Bundled credential lists or
-  dictionaries, automatic downloads, password spraying, lockout avoidance,
-  stealth, proxies/rotating egress and external scanning are always
-  prohibited.
+- Ophydra is for **authorized** security auditing. Simulation is the default;
+  live protocol adapters and outbound network/TLS code may only be added under
+  the accepted ADR 0010 (authorization/scope gate), ADR 0011 (`rustls` TLS) and
+  ADR 0014 (credential, pacing and lab policy), with per-adapter review and
+  maintainer approval. Phase 6D provides the built-in `http`/`ssh` adapters in
+  `ophydra-net`; external adapter crates remain simulated-only. Bundled
+  credential lists or dictionaries, automatic downloads, password spraying,
+  lockout avoidance, stealth, proxies/rotating egress and external scanning are
+  always prohibited.
 - Do not copy code, comments, fixtures or configs from THC Hydra (AGPL-3.0),
   Legba (GPL-3.0) or any other project without compatible licensing and
   explicit review. Lab benchmarks may invoke the official Hydra container as
@@ -95,10 +96,11 @@ Linux and Windows builds.
   and `python lab/scripts/smoke.py`; lab ports are loopback-only and fixtures
   are synthetic. Do not add real credentials, real targets or external CI
   dependencies on Docker/Hydra.
-- Phase 6C runtime tests live in `crates/ophydra-net/tests/runtime.rs` (loopback
-  only) and `crates/ophydra-engine/tests/engine.rs` (network mode scope,
-  pacing and circuit breaker with paused Tokio time); keep new network-mode
-  tests offline/loopback and deterministic.
+- Phase 6C/6D runtime and adapter tests live in
+  `crates/ophydra-net/tests/runtime.rs`, `crates/ophydra-net/tests/adapters.rs`
+  (in-process HTTP/TLS/SSH servers), and `crates/ophydra-engine/tests/engine.rs`
+  (network mode scope, pacing and circuit breaker with paused Tokio time);
+  keep new network-mode tests offline/loopback and deterministic.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
@@ -146,26 +148,30 @@ Linux and Windows builds.
 - Report renderers must HTML-escape every dynamic value, keep the restrictive
   CSP with no scripts/external resources, quote CSV fields and neutralize
   formula-leading values. Add regression tests for injection strings.
-- Phase 2/4/6 design ADRs (0009–0014): ADR 0009 is implemented (metadata/
+- Phase 2/4/6 design ADRs (0009-0014): ADR 0009 is implemented (metadata/
   versioning), ADR 0012 Stage 1 is implemented (static external adapter author
   kit/example), and ADR 0010 (live authorization/scope gate), ADR 0011
-  (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted
-  designs with implementation pending in Phase 6. ADR 0012 Stages 2–3 plugins
-  remain Proposed and inactive. Do not add live adapters, network/TLS code,
-  dynamic plugin loading or other gated features without the explicit
+  (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted and
+  implemented for Phase 6C/6D (single-credential `http`/`ssh`), with
+  multi-credential streaming/display remaining Phase 6E. ADR 0012 Stages 2-3
+  plugins remain Proposed and inactive. Do not add live adapters, network/TLS
+  code, dynamic plugin loading or other gated features without the explicit
   maintainer approval required by those ADRs. External adapter contributions
   must follow `docs/adapters.md` and pass `ophydra-conformance`.
 - Live mode rules (ADR 0010/0011/0014): `mode = "network"` requires
   `[authorization] confirmed = true`, a non-empty `[network_scope]` and the CLI
   `--authorized` flag; the engine revalidates scope before every attempt.
-  Credential input is user-supplied files/stdin/pairs only (no argv password by
-  default, no bundled lists or transforms); the product streams lazily with
-  bounded memory; pacing defaults (`max_concurrency` 4, `min_interval_ms`
-  1000, one attempt per target, mandatory `max_attempts`, lockout circuit
-  breaker) must stay enforced and configurable within their documented ranges.
-  TLS uses `rustls` with verification always enabled and optional `ca_file`;
-  live code lives in the static `ophydra-net` crate with pure-Rust SSH and no
-  plugins. Local lab benchmarks use loopback/isolated Compose with synthetic
+  Credential input is user-supplied only (no argv password, no bundled lists or
+  transforms); 6D supports a single `--user` + `--password-file`, while 6E adds
+  streaming multi-credential sources with bounded memory. Pacing defaults
+  (`max_concurrency` 4, `min_interval_ms` 1000, one attempt per target,
+  mandatory `max_attempts`, lockout circuit breaker) must stay enforced and
+  configurable within their documented ranges. TLS uses `rustls` with
+  verification always enabled and optional `ca_file`; SSH requires host-key
+  verification (`known_hosts_file` and/or `server_fingerprint`); live adapters
+  live in the static `ophydra-net` crate (`http`, `ssh`) with no plugins.
+  Credential values must never enter findings, events, reports, history or
+  logs. Local lab benchmarks use loopback/isolated Compose with synthetic
   credentials and may invoke the official Hydra container externally only.
 - Local API/dashboard rules (ADR 0013): `ophydra serve` stays loopback-only
   and read-only. Non-loopback binds, TLS, authentication, CORS, write/delete/

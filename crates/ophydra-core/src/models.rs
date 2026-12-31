@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::errors::ErrorCategory;
 use crate::ids::{AdapterId, AuditRunId, TargetId};
 use crate::redaction::sanitize_text;
+use crate::scope::NetworkScope;
 use crate::state::ExecutionStatus;
 use crate::traits::CheckResponse;
 
@@ -312,6 +313,8 @@ pub struct ExecutionContext {
     pub adapter: AdapterId,
     /// Policy execution mode authorized for the run.
     pub mode: ExecutionMode,
+    /// Authorized network scope in network mode; `None` in laboratory mode.
+    pub network_scope: Option<NetworkScope>,
 }
 
 /// Classification of a single target after an attempt finishes (or is interrupted).

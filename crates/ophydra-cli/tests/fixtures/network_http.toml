@@ -1,0 +1,33 @@
+version = 1
+adapter = "http"
+
+[policy]
+mode = "network"
+allowed_targets = ["lab-http"]
+
+[authorization]
+confirmed = true
+reference = "SYNTHETIC-LAB-ONLY"
+
+[network_scope]
+min_interval_ms = 250
+
+[[network_scope.grants]]
+host = "127.0.0.1"
+ports = ["8080"]
+transports = ["tcp"]
+
+[budget]
+max_attempts = 1
+max_concurrency = 1
+attempt_timeout_ms = 1000
+run_timeout_ms = 5000
+
+[[targets]]
+id = "lab-http"
+label = "Synthetic local HTTP target"
+[targets.options]
+host = "127.0.0.1"
+port = 8080
+mode = "basic"
+path = "/basic"

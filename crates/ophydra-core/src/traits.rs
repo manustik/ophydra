@@ -8,6 +8,7 @@
 use async_trait::async_trait;
 use serde::Serialize;
 
+use crate::credentials::Credential;
 use crate::errors::AdapterError;
 use crate::ids::TargetId;
 use crate::models::{AdapterMetadata, AdapterOptions, CheckOutcome, ExecutionContext};
@@ -20,6 +21,8 @@ pub struct CheckRequest {
     pub target: TargetId,
     /// Adapter-specific target options (already validated).
     pub options: AdapterOptions,
+    /// Runtime credential for live authentication checks (never persisted).
+    pub credential: Option<Credential>,
 }
 
 /// Definitive observation returned by an adapter.
@@ -92,6 +95,14 @@ pub trait ProtocolAdapter: Send + Sync {
         _options: &AdapterOptions,
     ) -> Result<Option<NetworkTarget>, AdapterError> {
         Ok(None)
+    }
+
+    /// Returns `true` when this adapter needs a runtime credential to run.
+    ///
+    /// Simulated adapters return `false`; live authentication adapters return
+    /// `true` and the engine refuses to run them without a credential.
+    fn requires_credential(&self) -> bool {
+        false
     }
 
     /// Runs a single check against a target.

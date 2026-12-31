@@ -53,6 +53,7 @@ pub async fn run(
         registry,
         &compiled.plan,
         &compiled.policy,
+        None,
         format,
         Some("Ophydra simulation demo"),
         persist,

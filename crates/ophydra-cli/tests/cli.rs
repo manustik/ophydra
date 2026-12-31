@@ -128,9 +128,10 @@ fn config_validate_enforces_network_mode_gates_and_adapter_capabilities() {
         "expected mode_mismatch issue, got {issues:?}"
     );
 
+    let lab_db = fresh_db("authorized-lab");
     let lab = run(&[
         "--db",
-        fresh_db("authorized-lab").to_str().expect("utf-8 path"),
+        lab_db.to_str().expect("utf-8 path"),
         "run",
         example_config().to_str().expect("utf-8 path"),
         "--authorized",
@@ -141,6 +142,122 @@ fn config_validate_enforces_network_mode_gates_and_adapter_capabilities() {
         "laboratory run accepts --authorized as a no-op: {}",
         stderr(&lab)
     );
+
+    let http_fixture = fixture("network_http.toml");
+    let http_text = http_fixture.to_str().expect("utf-8 path");
+    let valid = run(&["config", "validate", http_text]);
+    assert!(
+        valid.status.success(),
+        "network http config validates: {}",
+        stderr(&valid)
+    );
+    assert!(stdout(&valid).contains("mode=network"));
+
+    let unauthorized = run(&["run", http_text, "--no-save"]);
+    assert_eq!(unauthorized.status.code(), Some(2));
+    assert!(stderr(&unauthorized).contains("--authorized"));
+
+    let no_credential = run(&["run", http_text, "--authorized", "--no-save"]);
+    assert_eq!(no_credential.status.code(), Some(2));
+    assert!(stderr(&no_credential).contains("runtime credential"));
+}
+
+#[test]
+fn network_run_loads_single_password_file_without_leaking_it() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds probe listener");
+    let port = listener.local_addr().expect("local addr").port();
+    drop(listener);
+
+    let dir = std::env::temp_dir().join(format!("ophydra-network-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("creates temp dir");
+    let config_path = dir.join("network.toml");
+    let password_path = dir.join("password.txt");
+    std::fs::write(
+        &config_path,
+        format!(
+            r#"version = 1
+adapter = "http"
+
+[policy]
+mode = "network"
+allowed_targets = ["lab-http"]
+
+[authorization]
+confirmed = true
+
+[network_scope]
+min_interval_ms = 0
+
+[[network_scope.grants]]
+host = "127.0.0.1"
+ports = ["{port}"]
+transports = ["tcp"]
+
+[budget]
+max_attempts = 1
+max_concurrency = 1
+attempt_timeout_ms = 500
+run_timeout_ms = 2000
+
+[[targets]]
+id = "lab-http"
+label = "Closed loopback port"
+[targets.options]
+host = "127.0.0.1"
+port = {port}
+mode = "basic"
+path = "/basic"
+"#
+        ),
+    )
+    .expect("writes config");
+    std::fs::write(&password_path, "labpass\n").expect("writes password file");
+
+    let config_text = config_path.to_str().expect("utf-8 path");
+    let password_text = password_path.to_str().expect("utf-8 path");
+    let output = run(&[
+        "--format",
+        "json",
+        "run",
+        config_text,
+        "--authorized",
+        "--user",
+        "labuser",
+        "--password-file",
+        password_text,
+        "--no-save",
+    ]);
+    assert!(
+        output.status.success(),
+        "network run completes with inconclusive finding: {}",
+        stderr(&output)
+    );
+    let raw = stdout(&output);
+    assert!(!raw.contains("labpass"));
+    assert!(!stderr(&output).contains("labpass"));
+    let result: Value = serde_json::from_str(&raw).expect("run stdout is JSON");
+    assert_eq!(result["status"], "completed");
+    assert_eq!(result["findings"][0]["outcome"], "inconclusive");
+    let category = result["findings"][0]["error_category"]
+        .as_str()
+        .expect("error category");
+    assert!(
+        matches!(category, "unavailable" | "timeout"),
+        "unexpected category: {category}"
+    );
+
+    let both_missing = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--user",
+        "labuser",
+        "--no-save",
+    ]);
+    assert_eq!(both_missing.status.code(), Some(2));
+    assert!(stderr(&both_missing).contains("must be provided together"));
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
