@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.8.x (opt-in live HTTP/SSH mode; simulation default) | Yes |
-| 0.7.x | Best effort; upgrade recommended |
-| 0.6.x and earlier | Unsupported |
+| 0.9.x (opt-in live HTTP/SSH mode with streaming user-supplied credentials; simulation default) | Yes |
+| 0.8.x | Best effort; upgrade recommended |
+| 0.7.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -38,8 +38,11 @@ and release notes unless you prefer to stay anonymous.
 
 Ophydra defaults to deterministic, in-process simulation and performs no
 outbound network access unless the operator explicitly runs the opt-in live
-mode. Phase 6D adds verified `rustls` TLS, built-in HTTP/SSH password adapters
-and single-credential CLI execution under ADR 0010/0011/0014; bundled
+mode. Phase 6D/6E add verified `rustls` TLS, built-in HTTP/SSH password
+adapters and streaming user-supplied credential sources (single user/password,
+user/password files, stdin password, colon/CSV/TSV pair files, bounded
+deduplication, stop-on-first-success/continue and ephemeral
+`--show-credentials`) under ADR 0010/0011/0014; bundled
 dictionaries/credential lists, stealth, lockout evasion and unauthenticated
 probing remain out of scope. In scope:
 
@@ -169,16 +172,18 @@ Out of scope:
   is not reachable off-host. ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory policy) are
   accepted as the Phase 6 design; Phase 6B delivered the local lab (`lab/`),
-  Phase 6C delivered the network mode gates/runtime/pacing/circuit breaker, and
+  Phase 6C delivered the network mode gates/runtime/pacing/circuit breaker,
   Phase 6D delivered verified `rustls` TLS, built-in HTTP/SSH adapters,
-  host-key verification, single-credential CLI input and static adapter
-  registration. Live mode is opt-in and requires `mode = "network"`,
-  `[authorization] confirmed = true`, a non-empty `network_scope`,
-  `--authorized`, and `--user`/`--password-file`; simulation remains the
-  default. Multi-credential streaming/display remains Phase 6E. ADR 0012
-  Stages 2–3 plugins remain Proposed and inactive. Additional adapters require
-  their own review, loopback-only tests, `cargo-deny`, MSRV and updated
-  threat-model checks.
+  host-key verification and static adapter registration, and Phase 6E delivered
+  lazy multi-credential streaming (`--user`/`--user-file` + password file/stdin
+  or `--pair-file`), bounded deduplication, stop-on-first-success/continue and
+  ephemeral `--show-credentials`. Live mode is opt-in and requires
+  `mode = "network"`, `[authorization] confirmed = true`, a non-empty
+  `network_scope`, `--authorized`, and user-supplied runtime credentials;
+  simulation remains the default. Credential values and paths are never stored
+  in history/reports/events/logs. ADR 0012 Stages 2-3 plugins remain Proposed
+  and inactive. Additional adapters require their own review, loopback-only
+  tests, `cargo-deny`, MSRV and updated threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected

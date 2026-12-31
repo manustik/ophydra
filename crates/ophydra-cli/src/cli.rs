@@ -24,6 +24,17 @@ pub enum ReportFormat {
     Html,
 }
 
+/// Delimiter format for `run --pair-file`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PairFormat {
+    /// `username:password` split at the first colon.
+    Colon,
+    /// Comma-separated two-field CSV with optional double-quote escaping.
+    Csv,
+    /// Tab-separated two-field TSV with optional double-quote escaping.
+    Tsv,
+}
+
 /// Log verbosity written to stderr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum LogLevel {
@@ -53,17 +64,19 @@ impl From<LogLevel> for tracing::Level {
 
 /// Ophydra: authorized network authentication security auditing framework.
 ///
-/// This milestone is simulation-only: every command operates on a
-/// deterministic in-process laboratory and never opens network connections.
+/// Simulation is the default; live HTTP/SSH checks require explicit network
+/// mode, authorization, scope and user-supplied runtime credentials.
 #[derive(Debug, Parser)]
 #[command(
     name = "ophydra",
     version,
-    about = "Authorized authentication security auditing framework (simulation-only milestone)",
+    about = "Authorized authentication security auditing framework (simulation by default)",
     long_about = "Ophydra is an open-source framework for authorized network authentication \
-security auditing.\n\nThis milestone is simulation-only: Ophydra runs a deterministic, \
-in-process laboratory and never performs network access, credential guessing or real-world \
-authentication attempts.",
+security auditing.\n\nOphydra runs simulation by default and never performs network access \
+unless live mode is explicitly enabled. Opt-in live HTTP/SSH checks require mode = \"network\", \
+confirmed authorization, a non-empty network scope, --authorized and user-supplied runtime \
+credentials. Credential lists are never bundled or downloaded, and passwords are only accepted \
+via files or stdin, never argv.",
     after_help = "Exit codes:\n  0  success (or configuration is valid)\n  1  configuration is invalid\n  2  operational or runtime failure\n\n\
 Environment:\n  OPHYDRA_DB  Overrides the default SQLite history database path"
 )]
@@ -108,12 +121,33 @@ pub enum Command {
         /// Confirm explicit authorization to execute a network-mode plan.
         #[arg(long)]
         authorized: bool,
-        /// Username for a live authentication check (network mode only).
+        /// Single username for a live authentication check (network mode only).
         #[arg(long, value_name = "USER")]
         user: Option<String>,
-        /// File containing the single password for a live check (network mode only).
+        /// Local username file for a live check (one username per line; network mode only).
+        #[arg(long, value_name = "PATH")]
+        user_file: Option<std::path::PathBuf>,
+        /// Local password file for live checks (one password per line; network mode only).
         #[arg(long, value_name = "PATH")]
         password_file: Option<std::path::PathBuf>,
+        /// Read a single password for --user from stdin instead of a file (network mode only).
+        #[arg(long)]
+        password_stdin: bool,
+        /// Local `username:password`/CSV/TSV pair file for live checks (network mode only).
+        #[arg(long, value_name = "PATH")]
+        pair_file: Option<std::path::PathBuf>,
+        /// Pair-file delimiter/format (network mode only).
+        #[arg(long, value_enum, default_value_t = PairFormat::Colon)]
+        pair_format: PairFormat,
+        /// Deduplicate credential inputs with a bounded memory cache (network mode only).
+        #[arg(long)]
+        deduplicate: bool,
+        /// Keep trying a target after a credential is accepted (network mode only).
+        #[arg(long)]
+        continue_after_found: bool,
+        /// Explicitly print accepted credentials to stdout for this run (ephemeral; never saved).
+        #[arg(long)]
+        show_credentials: bool,
     },
 
     /// Execute the built-in deterministic simulation and show its results.

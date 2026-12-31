@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use ophydra_core::credentials::{
+    Credential, CredentialCursor, CredentialSource, CredentialSourceError,
+};
 use ophydra_core::errors::{AdapterError, ErrorCategory};
 use ophydra_core::events::{CollectingSink, Component, EventKind};
 use ophydra_core::ids::{AdapterId, TargetId};
@@ -1171,4 +1174,343 @@ async fn rate_limit_opens_circuit_breaker_for_the_endpoint() {
         .collect();
     assert_eq!(called, vec!["a1", "b1"]);
     assert_eq!(adapter.calls(), 2);
+}
+
+#[derive(Debug)]
+struct TestCredentialSource {
+    pairs: Vec<(String, String)>,
+}
+
+impl TestCredentialSource {
+    fn new(pairs: &[(&str, &str)]) -> Self {
+        Self {
+            pairs: pairs
+                .iter()
+                .map(|(user, password)| ((*user).to_owned(), (*password).to_owned()))
+                .collect(),
+        }
+    }
+}
+
+struct TestCredentialCursor {
+    pairs: Vec<Credential>,
+    index: usize,
+}
+
+impl CredentialCursor for TestCredentialCursor {
+    fn next_credential(&mut self) -> Result<Option<Credential>, CredentialSourceError> {
+        if self.index >= self.pairs.len() {
+            return Ok(None);
+        }
+        let credential = self.pairs[self.index].clone();
+        self.index += 1;
+        Ok(Some(credential))
+    }
+}
+
+impl CredentialSource for TestCredentialSource {
+    fn cursor(&self) -> Result<Box<dyn CredentialCursor>, CredentialSourceError> {
+        Ok(Box::new(TestCredentialCursor {
+            pairs: self
+                .pairs
+                .iter()
+                .map(|(user, password)| Credential::new(user.clone(), password.clone()))
+                .collect(),
+            index: 0,
+        }))
+    }
+}
+
+#[derive(Debug)]
+struct CredentialAdapter {
+    metadata: AdapterMetadata,
+    attempts: Mutex<Vec<(String, String, String)>>,
+}
+
+impl CredentialAdapter {
+    fn new() -> Self {
+        Self {
+            metadata: metadata("credential-test"),
+            attempts: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn attempts(&self) -> Vec<(String, String, String)> {
+        self.attempts.lock().expect("attempt log lock").clone()
+    }
+}
+
+#[async_trait]
+impl ProtocolAdapter for CredentialAdapter {
+    fn metadata(&self) -> &AdapterMetadata {
+        &self.metadata
+    }
+
+    fn validate_config(&self, _options: &AdapterOptions) -> Result<(), AdapterError> {
+        Ok(())
+    }
+
+    fn requires_credential(&self) -> bool {
+        true
+    }
+
+    async fn check(&self, _context: &ExecutionContext, request: CheckRequest) -> CheckResponse {
+        let Some(credential) = request.credential.as_ref() else {
+            return CheckResponse::error(AdapterError::configuration("missing test credential"));
+        };
+        let username = credential.username().to_owned();
+        let password = credential.expose_password().to_owned();
+        self.attempts.lock().expect("attempt log lock").push((
+            request.target.as_str().to_owned(),
+            username,
+            password.clone(),
+        ));
+        let option = |key: &str| request.options.get(key).and_then(Value::as_str);
+        if option("error_on") == Some(password.as_str()) {
+            return CheckResponse::error(AdapterError::unavailable("synthetic unavailable"));
+        }
+        if option("rate_on") == Some(password.as_str()) {
+            return CheckResponse::error(AdapterError::rate_limited("synthetic rate limit"));
+        }
+        if option("accept") == Some(password.as_str())
+            || option("accept_prefix").is_some_and(|prefix| password.starts_with(prefix))
+        {
+            return CheckResponse::outcome(CheckOutcome::Passed, "synthetic credential accepted");
+        }
+        CheckResponse::outcome(CheckOutcome::Failed, "synthetic credential rejected")
+    }
+}
+
+fn credential_plan(targets: Vec<TargetDescriptor>) -> AuditPlan {
+    plan("credential-test", targets)
+}
+
+#[tokio::test(start_paused = true)]
+async fn multi_credential_stops_at_first_success_and_reports_discovery() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![target("cred-1", json!({ "accept": "p2" }))]);
+    let policy = policy_for(&audit_plan, 3, 1, 100, 2_000);
+    let source = Arc::new(TestCredentialSource::new(&[
+        ("u1", "p1"),
+        ("u2", "p2"),
+        ("u3", "p3"),
+    ]));
+    let sink = CollectingSink::new();
+    let outcome = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &sink,
+            Some(source),
+            false,
+        )
+        .await
+        .expect("run completes");
+
+    assert_eq!(outcome.result.findings.len(), 1);
+    assert_eq!(outcome.result.findings[0].outcome, CheckOutcome::Passed);
+    assert_eq!(
+        adapter.attempts(),
+        vec![
+            ("cred-1".to_owned(), "u1".to_owned(), "p1".to_owned()),
+            ("cred-1".to_owned(), "u2".to_owned(), "p2".to_owned()),
+        ]
+    );
+    assert_eq!(outcome.discovered.len(), 1);
+    assert_eq!(outcome.discovered[0].target.as_str(), "cred-1");
+    assert_eq!(outcome.discovered[0].credential.username(), "u2");
+    assert_eq!(outcome.discovered[0].credential.expose_password(), "p2");
+
+    let debug = format!("{outcome:?}");
+    assert!(!debug.contains("u1"));
+    assert!(!debug.contains("u2"));
+    assert!(!debug.contains("p1"));
+    assert!(!debug.contains("p2"));
+    let events = sink.snapshot();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptStarted)
+            .count(),
+        2
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptFinished)
+            .count(),
+        2
+    );
+    let serialized = serde_json::to_string(&events).expect("events serialize");
+    assert!(!serialized.contains("p1"));
+    assert!(!serialized.contains("p2"));
+    assert!(!serialized.contains("u2"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn multi_credential_exhaustion_keeps_last_definitional_failure() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![target("cred-1", json!({ "accept": "absent" }))]);
+    let policy = policy_for(&audit_plan, 3, 1, 100, 2_000);
+    let source = Arc::new(TestCredentialSource::new(&[
+        ("u1", "p1"),
+        ("u2", "p2"),
+        ("u3", "p3"),
+    ]));
+    let sink = CollectingSink::new();
+    let outcome = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &sink,
+            Some(source),
+            false,
+        )
+        .await
+        .expect("run completes");
+
+    assert_eq!(outcome.result.findings[0].outcome, CheckOutcome::Failed);
+    assert_eq!(outcome.result.findings[0].error_category, None);
+    assert_eq!(outcome.discovered.len(), 0);
+    assert_eq!(adapter.attempts().len(), 3);
+    assert_eq!(
+        sink.snapshot()
+            .iter()
+            .filter(|event| event.kind == EventKind::AttemptFinished)
+            .count(),
+        3
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn continue_after_found_collects_multiple_matches() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![target("cred-1", json!({ "accept_prefix": "good" }))]);
+    let policy = policy_for(&audit_plan, 3, 1, 100, 2_000);
+    let source = Arc::new(TestCredentialSource::new(&[
+        ("u1", "good1"),
+        ("u2", "bad"),
+        ("u3", "good2"),
+    ]));
+    let outcome = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+            Some(source),
+            true,
+        )
+        .await
+        .expect("run completes");
+
+    assert_eq!(outcome.result.findings[0].outcome, CheckOutcome::Passed);
+    assert_eq!(adapter.attempts().len(), 3);
+    let discovered: Vec<_> = outcome
+        .discovered
+        .iter()
+        .map(|item| item.credential.username().to_owned())
+        .collect();
+    assert_eq!(discovered, vec!["u1", "u3"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn non_definitional_credential_error_stops_the_target() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![target("cred-1", json!({ "error_on": "bad" }))]);
+    let policy = policy_for(&audit_plan, 3, 1, 100, 2_000);
+    let source = Arc::new(TestCredentialSource::new(&[
+        ("u1", "bad"),
+        ("u2", "later"),
+        ("u3", "other"),
+    ]));
+    let outcome = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+            Some(source),
+            false,
+        )
+        .await
+        .expect("run completes");
+
+    assert_eq!(
+        outcome.result.findings[0].outcome,
+        CheckOutcome::Inconclusive
+    );
+    assert_eq!(
+        outcome.result.findings[0].error_category,
+        Some(ErrorCategory::Unavailable)
+    );
+    assert_eq!(adapter.attempts().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn attempt_budget_caps_multi_credential_expansion() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![
+        target("cred-1", json!({ "accept": "absent" })),
+        target("cred-2", json!({ "accept": "absent" })),
+    ]);
+    let policy = policy_for(&audit_plan, 3, 1, 100, 2_000);
+    let source = Arc::new(TestCredentialSource::new(&[
+        ("u1", "p1"),
+        ("u2", "p2"),
+        ("u3", "p3"),
+    ]));
+    let outcome = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &CollectingSink::new(),
+            Some(source),
+            false,
+        )
+        .await
+        .expect("run completes");
+
+    assert_eq!(adapter.attempts().len(), 3);
+    assert_eq!(outcome.result.findings.len(), 2);
+    for finding in &outcome.result.findings {
+        assert_eq!(finding.outcome, CheckOutcome::Skipped);
+        assert_eq!(finding.error_category, Some(ErrorCategory::BudgetExhausted));
+        assert!(finding.detail.contains("attempt budget exhausted"));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn empty_or_failing_credential_source_fails_validation() {
+    let adapter = Arc::new(CredentialAdapter::new());
+    let engine = engine_with(adapter.clone());
+    let audit_plan = credential_plan(vec![target("cred-1", json!({ "accept": "p1" }))]);
+    let policy = policy_for(&audit_plan, 1, 1, 100, 2_000);
+    let sink = CollectingSink::new();
+    let error = engine
+        .run_with_credentials(
+            &audit_plan,
+            &policy,
+            &RunControl::new(),
+            &sink,
+            Some(Arc::new(TestCredentialSource::new(&[]))),
+            false,
+        )
+        .await
+        .expect_err("empty source is rejected");
+    assert!(matches!(error, EngineError::CredentialSource { .. }));
+    assert!(error.to_string().contains("no credentials"));
+    assert_eq!(adapter.attempts().len(), 0);
+    assert_eq!(
+        sink.snapshot().last().map(|event| event.kind),
+        Some(EventKind::ValidationFailed)
+    );
 }

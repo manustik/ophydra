@@ -76,13 +76,15 @@ external targets, persistence, API, dashboard, plugin loading.
 
 - ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
   only).
-- **ADR 0010: Accepted; Phase 6C/6D implemented** — network mode gates/scope
-  enforcement plus wave-1 HTTP/SSH adapters registered in the CLI.
+- **ADR 0010: Accepted; Phases 6C/6D/6E implemented** — network mode
+  gates/scope enforcement, wave-1 HTTP/SSH adapters and streaming runtime
+  credentials registered in the CLI.
 - **ADR 0011: Accepted and implemented in Phase 6D** — `rustls` TLS in
   `ophydra-net` with verified roots and optional `ca_file`.
-- **ADR 0014: Accepted; Phase 6D implements single-credential runtime input**
-  (`--user` + `--password-file`), pacing and rate-limit circuit breaker;
-  multi-credential streaming/display UX remains Phase 6E.
+- **ADR 0014: Accepted; Phases 6C/6D/6E implemented** — lazy multi-credential
+  streaming (user/password files, stdin password, colon/CSV/TSV pair files,
+  bounded deduplication), stop-on-first-success/continue, `max_attempts` cap,
+  pacing/rate-limit breaker and ephemeral `--show-credentials`.
 - ADR 0012 Stages 2-3: Proposed; no dynamic plugin loading active.
 
 ## Phase 3 — Persistence and reporting (v0.3.0, delivered)
@@ -140,19 +142,22 @@ usage feedback.
   - OpenTelemetry integration and additional metrics.
   - Containerized test environments.
 
-## Phase 6 - Live auditing (6C/6D delivered; 6E/6F pending)
+## Phase 6 - Live auditing (6C/6D/6E delivered; 6F pending)
 
-Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); v0.8.0 adds
-opt-in live HTTP/SSH mode with single-credential runtime input:
+Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); v0.8.0 added
+opt-in live HTTP/SSH mode and v0.9.0 adds lazy streaming multi-credential
+input:
 
 - **Authorization and scope:** `mode = "network"` requires
   `[authorization] confirmed = true`, a non-empty `[network_scope]` (hosts/CIDRs,
   ports, transports) and CLI `--authorized`; engine revalidates scope before
   every attempt.
 - **Credentials:** user-supplied single credentials, local username/password
-  files or pair files, password via file/stdin (not argv by default), lazy
-  streaming product with bounded memory, optional deduplication, stop on first
-  success. No bundled lists/downloads or `nsr`-style transforms in the MVP.
+  files or pair files (colon/CSV/TSV), password via file/stdin (not argv by
+  default), lazy streaming product with bounded line/dedup memory, optional
+  bounded deduplication, stop on first success by default
+  (`--continue-after-found` opts out), global `max_attempts` cap and ephemeral
+  `--show-credentials`. No bundled lists/downloads or `nsr`-style transforms.
 - **Pacing and safety:** `max_concurrency` default 4 (`1..=64`),
   `min_interval_ms` default 1000 (`0..=60000`, warning below 100), one attempt
   per target by default, mandatory `max_attempts`, per-target lockout/rate-limit
@@ -186,11 +191,14 @@ Implementation order:
 4. **6D - Wave 1 adapters** (delivered in v0.8.0): `rustls` TLS integration in
    `ophydra-net`, `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh` (pure-Rust
    `russh`, required host-key verification), static registration in CLI,
-   single-credential `--user`/`--password-file` input, loopback tests. Full
-   credential streaming remains 6E.
-5. **6E — Credential engine and CLI:** streaming sources, `--authorized`,
-   redaction, `--show-credentials`, history behavior.
-6. **6F — Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs
+   single-credential `--user`/`--password-file` input, loopback tests.
+   Multi-credential streaming completed in 6E.
+5. **6E — Credential engine and CLI** (delivered in v0.9.0): lazy streaming
+   credential sources in CLI + independent per-target cursors in the engine,
+   global `max_attempts` cap, bounded deduplication, stop-on-first-success /
+   `--continue-after-found`, ephemeral `--show-credentials`, redacted
+   history/reports/events and loopback/unit/engine tests.
+6. **6F - Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs
    Hydra, threat-model review and explicit release activation.
 
 Each phase requires ADRs for decisions with long-term impact and a threat

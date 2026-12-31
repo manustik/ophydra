@@ -8,6 +8,7 @@
 //! [`AuditResult`]: ophydra_core::models::AuditResult
 
 mod control;
+mod credentials;
 mod engine;
 mod error;
 mod lifecycle;
@@ -15,6 +16,7 @@ mod registry;
 mod scheduler;
 
 pub use control::RunControl;
+pub use credentials::{DiscoveredCredential, RunOutcome};
 pub use engine::Engine;
 pub use error::{EngineError, RegistryError};
 pub use registry::AdapterRegistry;

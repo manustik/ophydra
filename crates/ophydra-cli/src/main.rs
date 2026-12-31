@@ -5,6 +5,7 @@ mod bootstrap;
 mod cli;
 mod commands;
 mod config_io;
+mod credentials;
 mod db;
 mod exit;
 mod logging;
@@ -34,18 +35,30 @@ async fn main() -> ExitCode {
             no_save,
             authorized,
             user,
+            user_file,
             password_file,
+            password_stdin,
+            pair_file,
+            pair_format,
+            deduplicate,
+            continue_after_found,
+            show_credentials,
         } => {
-            commands::run::run(
-                &file,
+            let options = commands::run::RunOptions {
                 format,
                 no_save,
-                db,
                 authorized,
-                user.as_deref(),
-                password_file.as_deref(),
-            )
-            .await
+                user,
+                user_file,
+                password_file,
+                password_stdin,
+                pair_file,
+                pair_format,
+                deduplicate,
+                continue_after_found,
+                show_credentials,
+            };
+            commands::run::run(&file, db, &options).await
         }
         Command::Demo { no_save } => commands::demo::run(format, no_save, db).await,
         Command::History { command } => commands::history::run(&command, format, db),

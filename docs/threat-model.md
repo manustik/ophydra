@@ -13,11 +13,12 @@ On 2026-12-31 the maintainer accepted the Phase 6 live-mode design in ADR 0010
 pacing and laboratory policy). **Phase 6C** landed the network-mode
 configuration/policy gates, engine scope/pacing/circuit-breaker enforcement
 and TCP runtime; **Phase 6D** adds verified `rustls` TLS, built-in `http` and
-`ssh` password adapters, single-credential runtime input (`--user` +
-`--password-file`) and static CLI registration. Live mode is opt-in and
+`ssh` password adapters and static CLI registration; **Phase 6E** adds lazy
+multi-credential streaming (`--user`/`--user-file` + password file/stdin or
+pair file), bounded deduplication, stop-on-first-success/continue, a global
+`max_attempts` cap and ephemeral `--show-credentials`. Live mode is opt-in and
 requires explicit authorization/scope/credential; simulation remains the
-default. Multi-credential streaming sources and `--show-credentials` remain
-Phase 6E. The assets worth protecting are:
+default. The assets worth protecting are:
 
 - integrity of the policy/authorization decision and scope allowlist;
 - confidentiality of credential material, credential files and any real target
@@ -43,8 +44,8 @@ Phase 6E. The assets worth protecting are:
 | CLI → SQLite history | Configuration snapshots, results, run ids | Versioned migrations (`PRAGMA user_version`), fail-closed on newer schemas, foreign keys, busy timeout, typed decode errors; replay re-validates snapshots through the normal compiler/policy/adapter checks. |
 | Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
 | Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200), non-negative integer `offset`, status/source allowlist filters and rejected unknown/duplicate query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
-| Credential input → CLI (Phase 6D single credential; streaming in 6E) | User-supplied `--user` string and `--password-file` | Password only via file/stdin (not argv); file must contain one password in 6D; `Credential` redacts `Debug`/`Display`, is non-serializable and never persisted/logged; runtime injection via `CheckRequest.credential`; adapter details never include it. |
-| CLI/engine → authorized network targets (Phase 6C/6D delivered) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints, missing credentials and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves/connects only scope-authorized endpoints; `rustls` verification always enabled with pinned `webpki-roots`/optional `ca_file`; SSH verifies host keys via known_hosts/fingerprint; no plugins. |
+| Credential input → CLI (Phase 6D/6E delivered) | User-supplied `--user`/`--user-file`, password files/stdin, pair files (colon/CSV/TSV) | Passwords only via file/stdin (never argv); files are UTF-8, normalized for BOM/line endings, skip blank/`#` comments, reject control characters and lines >4096 bytes; Cartesian product streamed lazily with per-target cursors and bounded 4096-entry dedup cache; `max_attempts` caps total attempts; `Credential`/cursors redact `Debug`/`Display` and errors omit values; runtime injection via `CheckRequest.credential`; adapter details never include credentials. `--show-credentials` is explicit stdout-only and ephemeral. |
+| CLI/engine → authorized network targets (Phase 6C/6D/6E delivered) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints, missing credentials and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves/connects only scope-authorized endpoints; `rustls` verification always enabled with pinned `webpki-roots`/optional `ca_file`; SSH verifies host keys via known_hosts/fingerprint; no plugins. |
 | Live lab/benchmark → targets (Phase 6B delivered) | Synthetic credentials, local containers | `lab/` Compose services bind host ports to `127.0.0.1`; HTTP server suppresses request logging (GET-form credentials stay out of logs); SSH permits only two synthetic users; standard images only; official Hydra container is an optional profile on the Compose network; no AGPL/GPL code copied; no external targets in CI. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
@@ -65,9 +66,10 @@ Phase 6E. The assets worth protecting are:
   `ophydra-net` connects only resolved addresses from authorized endpoints.
 - **Residual risk:** live `http`/`ssh` adapters are opt-in and require explicit
   flags/scope/credential, but an operator with valid machine access can still
-  run them; authorization confirmation is not proof of legal permission. Live
-  checks accept one credential in 6D; multi-credential streaming/display and
-  further protocol adapters remain future reviewed work.
+  run them; authorization confirmation is not proof of legal permission.
+  Credential lists are supplied by the operator and streamed lazily; further
+  protocol adapters and any credential-model changes remain future reviewed
+  work.
 
 ### Unbounded resource consumption
 
@@ -219,12 +221,14 @@ TLS code.
 - **Threat:** credentials or credential files leak into logs, events, reports,
   SQLite history, replay snapshots, API responses or process listings.
 - **Mitigation:** passwords are supplied through files/stdin, not argv by
-  default; the credential product is streamed lazily with bounded memory and
-  `SecretString`/centralized redaction; live config snapshots are redacted of
-  credentials/paths; findings, events, reports and history contain no raw
-  credentials; `--show-credentials` is explicit and ephemeral only; replay of
-  live runs is disabled in the MVP. No bundled lists or automatic downloads
-  exist.
+  default; the credential product is generated lazily through independent
+  per-target cursors with bounded line length and bounded dedup cache; the
+  global `max_attempts` budget caps expansion; `SecretString`/centralized
+  redaction and credential errors never include values; live config snapshots
+  contain no CLI credentials or file paths; findings, events, reports and
+  history contain no raw credentials; `--show-credentials` is explicit and
+  ephemeral stdout-only (JSON `discovered_credentials`); replay of live runs is
+  disabled in the MVP. No bundled lists or automatic downloads exist.
 - **Residual risk:** credential files remain on disk under the operator's
   filesystem permissions; heuristic redaction cannot detect an unlabeled
   secret placed in an adapter's free-form text. Adapter reviews and tests must
@@ -242,10 +246,12 @@ TLS code.
   (Phase 6D adapters must classify lockout/rate-limit responses as
   `rate_limited`); low `min_interval_ms` values are intended only for local
   lab/benchmark use.
-- **Phase 6C/6D status:** runtime/scope/pacing/breaker, TLS verification,
-  HTTP Basic/Form and SSH password adapters, host-key verification and
-  single-credential CLI input are implemented and covered by loopback/budget
-  tests. Multi-credential streaming/display UX remains Phase 6E.
+- **Phase 6C/6D/6E status:** runtime/scope/pacing/breaker, TLS verification,
+  HTTP Basic/Form and SSH password adapters, host-key verification, lazy
+  streaming credential sources (single/user files/pair files/stdin), bounded
+  deduplication, stop/continue semantics, attempt-budget capping and ephemeral
+  `--show-credentials` are implemented and covered by loopback/budget tests.
+  Phase 6F hardening and lab benchmarking remain.
 - **Threat:** TLS misconfiguration or a vulnerable crypto/SSH dependency
   exposes credentials or breaks cross-platform builds.
 - **Mitigation:** `ophydra-net` uses `rustls` with verification always enabled,
@@ -302,10 +308,11 @@ activating additional live adapters/releases, changing the credential model
 pacing/lockout limits, changing trust-store/`rustls` choices, exposing the
 API/dashboard beyond loopback, adding write/execution API endpoints,
 supporting dynamic plugins, or changing `ExecutionMode`. ADR 0010, ADR 0011
-and ADR 0014 are accepted; Phase 6C/6D implement the runtime/config/scope/
-pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters and
-single-credential runtime input; multi-credential streaming/display remains
-Phase 6E. ADR 0012 Stages 2–3 (manifest discovery, out-of-process plugins,
+and ADR 0014 are accepted; Phases 6C/6D/6E implement the runtime/config/scope/
+pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters, lazy
+streaming credential sources, bounded deduplication and ephemeral
+`--show-credentials`; Phase 6F hardening/benchmarking remains. ADR 0012
+Stages 2-3 (manifest discovery, out-of-process plugins,
 optional WASM) remain **Proposed** and inactive. ADR 0013 is implemented as the
 loopback-only, read-only local API/dashboard/metrics described above and does
 not add outbound network access or audit execution over HTTP.
@@ -313,6 +320,8 @@ not add outbound network access or audit execution over HTTP.
 Persistence was added in v0.3.0 with the controls above (synthetic data only,
 versioned schema, re-validated replay, escaped reports); live runs may be
 persisted only with redacted configuration/findings and no replay in the MVP.
-Live runs in 6D contain no credential in the config snapshot because credentials
-are supplied only through CLI `--user`/`--password-file`; `--show-credentials`
-and additional redaction UX remain Phase 6E.
+Live runs in 6D/6E contain no credential or credential-file path in the config
+snapshot because credentials are supplied only through CLI flags/files/stdin.
+`--show-credentials` adds an ephemeral top-level `discovered_credentials`
+array to the current stdout JSON (or human lines); it is never written to
+history, reports, events or logs.

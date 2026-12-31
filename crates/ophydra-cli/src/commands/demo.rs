@@ -54,6 +54,8 @@ pub async fn run(
         &compiled.plan,
         &compiled.policy,
         None,
+        false,
+        false,
         format,
         Some("Ophydra simulation demo"),
         persist,

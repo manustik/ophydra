@@ -124,4 +124,5 @@ Before the first real publication, verify packaging locally with
 - Release notes and archives contain only synthetic data and public docs.
 - Additional live adapters, credential-model changes and plugin loading remain
   gated by ADRs 0010-0014 and are never enabled as part of a routine release;
-  the reviewed Phase 6D HTTP/SSH adapters and verified TLS are part of v0.8.0.
+  the reviewed Phase 6D HTTP/SSH adapters/verified TLS and Phase 6E streaming
+  credentials are part of v0.8.0/v0.9.0.
