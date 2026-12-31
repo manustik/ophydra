@@ -10,7 +10,7 @@ use ophydra_core::ids::{AdapterId, AuditRunId, TargetId};
 use ophydra_core::models::{AdapterOptions, CheckOutcome, ExecutionContext, ExecutionMode};
 use ophydra_core::scope::{HostPattern, NetworkGrant, NetworkScope, NetworkTransport, PortRange};
 use ophydra_core::traits::{CheckRequest, CheckResponse, ProtocolAdapter};
-use ophydra_net::{HttpAdapter, SshAdapter};
+use ophydra_net::{FtpAdapter, HttpAdapter, SshAdapter};
 use rcgen::{
     BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
     KeyUsagePurpose,
@@ -581,4 +581,248 @@ async fn ssh_adapter_classifies_authentication_and_host_key_checks() {
     );
 
     task.abort();
+}
+
+async fn spawn_ftp_server(
+    greeting: &'static str,
+    user_reply: &'static str,
+    pass_reply: &'static str,
+) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("binds FTP");
+    let port = listener.local_addr().expect("local addr").port();
+    let commands = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&commands);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let record = Arc::clone(&record);
+            tokio::spawn(async move {
+                let (read_half, mut write_half) = stream.into_split();
+                let mut reader = BufReader::new(read_half);
+                if write_half.write_all(greeting.as_bytes()).await.is_err() {
+                    return;
+                }
+                let _ = write_half.flush().await;
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    return;
+                }
+                record
+                    .lock()
+                    .expect("command log")
+                    .push(line.trim_end().to_owned());
+                if write_half.write_all(user_reply.as_bytes()).await.is_err() {
+                    return;
+                }
+                let _ = write_half.flush().await;
+                if user_reply.starts_with("331") {
+                    line.clear();
+                    if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    record
+                        .lock()
+                        .expect("command log")
+                        .push(line.trim_end().to_owned());
+                    let reply = if line.trim_end() == "PASS labpass" {
+                        pass_reply
+                    } else if pass_reply.starts_with("230") {
+                        "530 Login incorrect\r\n"
+                    } else {
+                        pass_reply
+                    };
+                    let _ = write_half.write_all(reply.as_bytes()).await;
+                    let _ = write_half.flush().await;
+                }
+            });
+        }
+    });
+    (port, commands)
+}
+
+#[tokio::test]
+async fn ftp_adapter_classifies_accept_reject_and_multiline_replies() {
+    let adapter = FtpAdapter::new();
+    let (port, commands) = spawn_ftp_server(
+        "220-Welcome to synthetic FTP\r\n220 Ready\r\n",
+        "331 Password required\r\n",
+        "230 Logged in\r\n",
+    )
+    .await;
+    let ctx = context("ftp", scope("127.0.0.1", port, NetworkTransport::Tcp));
+    let ftp_options = options(json!({ "host": "127.0.0.1", "port": port }));
+
+    let accepted = adapter
+        .check(
+            &ctx,
+            request(
+                "ftp-ok",
+                ftp_options.clone(),
+                Some(Credential::new("labuser", "labpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(accepted),
+        (CheckOutcome::Passed, None),
+        "FTP USER/PASS accepted"
+    );
+    assert_eq!(
+        commands.lock().expect("command log").as_slice(),
+        ["USER labuser", "PASS labpass"]
+    );
+    commands.lock().expect("command log").clear();
+
+    let rejected = adapter
+        .check(
+            &ctx,
+            request(
+                "ftp-bad",
+                ftp_options,
+                Some(Credential::new("labuser", "wrongpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(rejected),
+        (CheckOutcome::Failed, None),
+        "FTP PASS rejected"
+    );
+    assert_eq!(
+        commands.lock().expect("command log").as_slice(),
+        ["USER labuser", "PASS wrongpass"]
+    );
+
+    let (user_reject_port, user_commands) =
+        spawn_ftp_server("220 Ready\r\n", "530 User rejected\r\n", "230 Unused\r\n").await;
+    let user_reject_ctx = context(
+        "ftp",
+        scope("127.0.0.1", user_reject_port, NetworkTransport::Tcp),
+    );
+    let user_rejected = adapter
+        .check(
+            &user_reject_ctx,
+            request(
+                "ftp-user-bad",
+                options(json!({ "host": "127.0.0.1", "port": user_reject_port })),
+                Some(Credential::new("labuser", "labpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(user_rejected),
+        (CheckOutcome::Failed, None),
+        "FTP USER rejected"
+    );
+    assert_eq!(
+        user_commands.lock().expect("command log").as_slice(),
+        ["USER labuser"],
+        "rejected USER must not send PASS"
+    );
+}
+
+#[tokio::test]
+async fn ftp_adapter_maps_rate_limits_protocol_errors_and_invalid_credentials() {
+    let adapter = FtpAdapter::new();
+
+    let (limited_port, _) = spawn_ftp_server(
+        "220 Ready\r\n",
+        "331 Password required\r\n",
+        "421 Too many attempts\r\n",
+    )
+    .await;
+    let limited_ctx = context(
+        "ftp",
+        scope("127.0.0.1", limited_port, NetworkTransport::Tcp),
+    );
+    let limited = adapter
+        .check(
+            &limited_ctx,
+            request(
+                "ftp-limited",
+                options(json!({ "host": "127.0.0.1", "port": limited_port })),
+                Some(Credential::new("labuser", "labpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(limited.clone()),
+        (CheckOutcome::Inconclusive, Some(ErrorCategory::RateLimited))
+    );
+    if let CheckResponse::Error(error) = limited {
+        assert!(!error.to_string().contains("labpass"));
+    }
+
+    let (banner_limited_port, _) = spawn_ftp_server(
+        "421 Service closing\r\n",
+        "331 Unused\r\n",
+        "230 Unused\r\n",
+    )
+    .await;
+    let banner_limited_ctx = context(
+        "ftp",
+        scope("127.0.0.1", banner_limited_port, NetworkTransport::Tcp),
+    );
+    let banner_limited = adapter
+        .check(
+            &banner_limited_ctx,
+            request(
+                "ftp-banner-limited",
+                options(json!({ "host": "127.0.0.1", "port": banner_limited_port })),
+                Some(Credential::new("labuser", "labpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(banner_limited),
+        (CheckOutcome::Inconclusive, Some(ErrorCategory::RateLimited))
+    );
+
+    let (malformed_port, _) =
+        spawn_ftp_server("2200 malformed\r\n", "331 Unused\r\n", "230 Unused\r\n").await;
+    let malformed_ctx = context(
+        "ftp",
+        scope("127.0.0.1", malformed_port, NetworkTransport::Tcp),
+    );
+    let malformed = adapter
+        .check(
+            &malformed_ctx,
+            request(
+                "ftp-malformed",
+                options(json!({ "host": "127.0.0.1", "port": malformed_port })),
+                Some(Credential::new("labuser", "labpass")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(malformed),
+        (CheckOutcome::Inconclusive, Some(ErrorCategory::Protocol))
+    );
+
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+    let closed_port = closed.local_addr().expect("addr").port();
+    drop(closed);
+    let closed_ctx = context(
+        "ftp",
+        scope("127.0.0.1", closed_port, NetworkTransport::Tcp),
+    );
+    let injection = adapter
+        .check(
+            &closed_ctx,
+            request(
+                "ftp-injection",
+                options(json!({ "host": "127.0.0.1", "port": closed_port })),
+                Some(Credential::new("labuser", "bad\r\nQUIT")),
+            ),
+        )
+        .await;
+    assert_eq!(
+        outcome(injection),
+        (
+            CheckOutcome::Inconclusive,
+            Some(ErrorCategory::Configuration)
+        ),
+        "control characters are rejected before connecting"
+    );
 }

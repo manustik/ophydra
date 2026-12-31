@@ -11,13 +11,15 @@ Hydra's modular protocol model but is an independent implementation: no Hydra
 code, comments or tests are used.
 
 > **Current status: simulation by default; opt-in live mode for authorized
-> HTTP/SSH checks.** `demo`, `config validate` and `ophydra serve` remain
+> HTTP/SSH/FTP checks.** `demo`, `config validate` and `ophydra serve` remain
 > deterministic/local. Live checks require `mode = "network"`, explicit
 > `[authorization] confirmed = true`, a non-empty `[network_scope]`, CLI
 > `--authorized`, and a user-supplied runtime credential (single user +
 > password file/stdin, username/password files or pair file; streamed lazily
 > with bounded memory); the `http` and `ssh` adapters verify TLS/host keys and
-> enforce pacing, lockout circuit breaking and scope. No credential guessing,
+> enforce pacing, lockout circuit breaking and scope. The wave-2 `ftp` adapter
+> performs control-channel `USER`/`PASS` checks over plaintext TCP, so use it
+> only against explicitly authorized targets or the local synthetic lab. No credential guessing,
 > bundled password dictionaries/credential lists, automatic downloads,
 > lockout-avoidance, stealth or proxy rotation exist. The optional
 > `ophydra serve` command stays loopback-only and read-only.
@@ -64,9 +66,10 @@ code, comments or tests are used.
   multi-credential streaming, pair files, bounded deduplication, stop-on-first
   success and ephemeral `--show-credentials`; simulation remains the default.
 - **Phase 6B local test lab (`lab/`):** Docker Compose services for HTTP Basic,
-  HTTP form (GET/POST) and SSH with synthetic credentials, loopback-only host
-  ports, a smoke script and an optional official `vanhauser/hydra` container for
-  manual comparison; used by 6D adapter tests and local manual checks.
+  HTTP form (GET/POST), SSH and (Phase 7) a control-only FTP service with
+  synthetic credentials, loopback-only host ports, a smoke script and an
+  optional official `vanhauser/hydra` container for manual comparison; used by
+  adapter tests and local manual checks.
 - **Phase 6C network runtime foundation:** `ExecutionMode::Network` gated by
   `[authorization] confirmed = true`, non-empty `[network_scope]` and CLI
   `--authorized`; engine mode/scope validation and per-endpoint pacing/
@@ -77,6 +80,14 @@ code, comments or tests are used.
   GET/POST over HTTP/HTTPS) and the `ssh` adapter (password auth, pure-Rust
   `russh`, required host-key verification via known_hosts/fingerprint). Both
   are statically registered in the CLI.
+- **Phase 7 wave-2 FTP adapter (opt-in network mode):** built-in `ftp` target
+  options are strict `{ host, port }`; the adapter performs a control-channel
+  `220` greeting, `USER`/`PASS` exchange and classification (`230` accepted,
+  `430/530` rejected, `421` rate-limited/lockout circuit breaker, `4xx/5xx`
+  unavailable/protocol errors), validates credentials against command
+  injection, enforces bounded reply size/line limits and never opens a data
+  connection or transfers files. Plaintext FTP is intended for authorized
+  legacy targets and the local synthetic FTP lab only.
 - **Phase 6E streaming credentials (opt-in network mode):** `run` accepts
   `--user`/`--user-file` with `--password-file`/`--password-stdin`, or a
   `--pair-file` (`--pair-format colon|csv|tsv`). The Cartesian product is read
@@ -121,6 +132,10 @@ cargo run -p ophydra-cli -- run examples/lab.toml
 # Stream multiple user-supplied credentials lazily; never pass passwords as argv:
 # cargo run -p ophydra-cli -- run examples/network-http-lab.toml \
 #   --authorized --user-file users.txt --password-file passwords.txt --deduplicate
+
+# Optional live FTP lab check (wave 2; plaintext, loopback synthetic lab only):
+# cargo run -p ophydra-cli -- run examples/network-ftp-lab.toml \
+#   --authorized --user labuser --password-file /path/to/password.txt
 
 # Run the deterministic simulation demo
 cargo run -p ophydra-cli -- demo
@@ -180,7 +195,7 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra --help` | Usage, options and exit codes. |
 | `ophydra version` | Version, commit, target triple and build profile. |
 | `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. No execution. |
-| `ophydra run <FILE>` | Validates and executes a configuration through the engine and saves it to history. Network mode requires `--authorized`; live `http`/`ssh` checks require user-supplied credentials via `--user`/`--user-file` with `--password-file`/`--password-stdin`, or `--pair-file` (`--pair-format colon\|csv\|tsv`). Credentials stream lazily with bounded `--deduplicate`; passwords are never passed via argv. `--show-credentials` prints accepted matches only to the current stdout (never saved). |
+| `ophydra run <FILE>` | Validates and executes a configuration through the engine and saves it to history. Network mode requires `--authorized`; live `http`/`ssh`/`ftp` checks require user-supplied credentials via `--user`/`--user-file` with `--password-file`/`--password-stdin`, or `--pair-file` (`--pair-format colon\|csv\|tsv`). Credentials stream lazily with bounded `--deduplicate`; passwords are never passed via argv. `--show-credentials` prints accepted matches only to the current stdout (never saved). |
 | `ophydra demo` | Built-in deterministic simulation across every scenario, saved to history. |
 | `ophydra history list [--limit N]` | List recent stored runs (human table or JSON). |
 | `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
@@ -251,8 +266,8 @@ Tagged releases (`v*`) are built from the tagged commit by
 explicit target allowlist, an execution budget and seven synthetic targets.
 The schema rejects unknown fields and accepts `laboratory` (default) and gated
 `network` mode; network mode requires `[authorization] confirmed = true`, a
-non-empty `[network_scope]`, `--authorized`, a live adapter (`http` or `ssh`)
-and user-supplied runtime credentials (`--user`/`--user-file` + password file/
+non-empty `[network_scope]`, `--authorized`, a live adapter (`http`, `ssh` or
+`ftp`) and user-supplied runtime credentials (`--user`/`--user-file` + password file/
 stdin or `--pair-file`; `max_attempts` caps credential expansion). See
 [`docs/architecture.md`](docs/architecture.md#configuration-model) for the
 full schema and validation order.
@@ -288,7 +303,7 @@ ophydra/
     ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
     ├── ophydra-report/        JSON, CSV and self-contained HTML report renderers
     ├── ophydra-store/         versioned SQLite audit history and migrations
-    ├── ophydra-net/           network runtime + HTTP/SSH adapters (eighth crate; first publish via temporary token)
+    ├── ophydra-net/           network runtime + HTTP/SSH/FTP adapters (eighth crate)
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
@@ -301,11 +316,13 @@ mode decisions are accepted and implemented for Phase 6C/6D/6E: ADR 0010
 pacing and laboratory policy). Phase 6C implemented the network-mode
 config/policy gates, engine scope/pacing/circuit-breaker enforcement and the
 TCP runtime; Phase 6D added verified `rustls` TLS, the HTTP/SSH adapters and
-static CLI registration; Phase 6E adds lazy streaming credential sources,
+static CLI registration; Phase 6E added lazy streaming credential sources,
 bounded deduplication, stop-on-first-success and ephemeral
-`--show-credentials`. Phase 6F hardening/benchmarks remain. `ophydra-net` is
-the eighth published crate (v0.8.0 first publication; Trusted Publishing for
-subsequent releases). ADR 0012 Stages 2-3
+`--show-credentials`; Phase 6F added hardening/fuzzing and the manual benchmark
+harness; Phase 7 adds the wave-2 `ftp` adapter (control-only plaintext FTP
+checks, no data transfers). `ophydra-net` is the eighth published crate
+(v0.8.0 first publication; Trusted Publishing for subsequent releases).
+ADR 0012 Stages 2-3
 (manifest discovery, out-of-process plugins, optional WASM) remain **Proposed**
 and inactive; dynamic plugin loading is rejected.
 
@@ -374,8 +391,9 @@ Simulation remains the default mode. The accepted Phase 6 design allows
 explicit, authorized, rate-limited live verification with user-supplied
 credentials only under `mode = "network"` + `[authorization] confirmed = true` +
 non-empty `[network_scope]` + `--authorized`, with static adapters in
-`ophydra-net` (HTTP/SSH), verified `rustls` TLS, pure-Rust SSH host-key checks
-and a loopback/isolated comparison lab. Bundled credential lists/dictionaries,
+`ophydra-net` (HTTP/SSH/FTP), verified `rustls` TLS, pure-Rust SSH host-key
+checks, control-only plaintext FTP checks and a loopback/isolated comparison
+lab. Bundled credential lists/dictionaries,
 automatic downloads, lockout evasion, stealth, proxy rotation, dynamic plugins
 and unauthenticated probing remain excluded. The local API/dashboard added in
 v0.6.0 is loopback-only, read-only, unauthenticated and TLS-free by design;

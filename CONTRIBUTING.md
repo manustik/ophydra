@@ -13,8 +13,9 @@ GitHub Security Advisories, never as public issues or pull requests.
   live protocol adapters and outbound network/TLS code may only be added under
   the accepted ADR 0010 (authorization/scope gate), ADR 0011 (`rustls` TLS) and
   ADR 0014 (credential, pacing and lab policy), with per-adapter review and
-  maintainer approval. Phase 6D provides the built-in `http`/`ssh` adapters in
-  `ophydra-net`; external adapter crates remain simulated-only. Bundled
+  maintainer approval. Phase 6D/7 provide the built-in `http`/`ssh`/`ftp`
+  adapters in `ophydra-net` (FTP is control-only plaintext and lab/legacy-only);
+  external adapter crates remain simulated-only. Bundled
   credential lists or dictionaries, automatic downloads, password spraying,
   lockout avoidance, stealth, proxies/rotating egress and external scanning are
   always prohibited.
@@ -98,7 +99,7 @@ Linux and Windows builds.
   dependencies on Docker/Hydra.
 - Phase 6C/6D/6E runtime, adapter and credential tests live in
   `crates/ophydra-net/tests/runtime.rs`, `crates/ophydra-net/tests/adapters.rs`
-  (in-process HTTP/TLS/SSH servers), `crates/ophydra-engine/tests/engine.rs`
+  (in-process HTTP/TLS/SSH/FTP servers), `crates/ophydra-engine/tests/engine.rs`
   (network mode scope, pacing, circuit breaker, lazy multi-credential streaming
   and budgets with paused Tokio time), `crates/ophydra-cli/src/credentials.rs`
   (streaming file/pair parsing and bounded dedup; pure pair parsing/validation
@@ -159,8 +160,9 @@ Linux and Windows builds.
   versioning), ADR 0012 Stage 1 is implemented (static external adapter author
   kit/example), and ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted and
-  implemented for Phase 6C/6D/6E/6F (`http`/`ssh`, verified TLS, lazy streaming
-  credential sources, ephemeral display, fuzzing and manual benchmark harness).
+  implemented for Phase 6C/6D/6E/6F and Phase 7 wave-2 `ftp` (`http`/`ssh`/
+  `ftp`, verified TCP/TLS/SSH checks, lazy streaming credential sources,
+  ephemeral display, fuzzing and manual benchmark harness).
   ADR 0012 Stages 2-3 plugins remain Proposed and inactive. Do not add live adapters, network/TLS
   code, dynamic plugin loading or other gated features without the explicit
   maintainer approval required by those ADRs. External adapter contributions
@@ -178,8 +180,10 @@ Linux and Windows builds.
   mandatory `max_attempts`, lockout circuit breaker) must stay enforced and
   configurable within their documented ranges. TLS uses `rustls` with
   verification always enabled and optional `ca_file`; SSH requires host-key
-  verification (`known_hosts_file` and/or `server_fingerprint`); live adapters
-  live in the static `ophydra-net` crate (`http`, `ssh`) with no plugins.
+  verification (`known_hosts_file` and/or `server_fingerprint`); FTP is
+  control-only plaintext for authorized legacy targets/local lab (no data
+  channel or file transfer, no FTPS in wave 2); live adapters live in the
+  static `ophydra-net` crate (`http`, `ssh`, `ftp`) with no plugins.
   Credential values must never enter findings, events, reports, history or
   logs. Local lab benchmarks use loopback/isolated Compose with synthetic
   credentials and may invoke the official Hydra container externally only.

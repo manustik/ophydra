@@ -22,6 +22,7 @@ local/manual verification and benchmarks.
 |---|---|---|
 | `http` | `http://127.0.0.1:8080` | `/health` returns `ok`; `/basic` uses HTTP Basic auth; `/login` accepts `username` + `password` via GET query or POST form (`application/x-www-form-urlencoded`). Failure body contains `Login failed`; success body contains `Login succeeded`. |
 | `ssh` | `ssh://127.0.0.1:2222` | OpenSSH password authentication only (`PermitRootLogin no`, `PubkeyAuthentication no`, `MaxAuthTries 3`). |
+| `ftp` | `ftp://127.0.0.1:2121` | Control-only synthetic FTP server (`USER`/`PASS`/`QUIT`/`SYST`/`NOOP`/`FEAT`); no data channel or file transfer; synthetic accounts only; no credential logging. |
 | `hydra` (optional profile) | Compose network only | Official `vanhauser/hydra:latest` image. Not published on host ports. Invoked only as an external benchmark client. |
 
 Synthetic lab accounts (in `lab/fixtures/` and the container images):
@@ -48,7 +49,8 @@ Start the targets:
 docker compose -f lab/compose.yaml up -d --build
 ```
 
-Run the smoke test (HTTP endpoints + SSH banner; it does not perform SSH auth):
+Run the smoke test (HTTP endpoints + SSH banner + FTP banner; it does not
+perform SSH/FTP authentication):
 
 ```bash
 python lab/scripts/smoke.py
@@ -106,6 +108,20 @@ port (`ssh-keyscan`/`ssh-keygen` if installed, or your SSH tooling), then use an
 Never disable host-key verification; use a temporary `known_hosts` file or
 fingerprint for the synthetic lab key.
 
+For FTP (wave 2; control-only plaintext authentication check against the local
+synthetic service, never real credentials):
+
+```bash
+printf 'labpass\n' > /tmp/ophydra-lab-password
+cargo run -p ophydra-cli -- run examples/network-ftp-lab.toml \
+  --authorized --user labuser --password-file /tmp/ophydra-lab-password --no-save
+```
+
+The FTP service accepts only `USER`/`PASS` (plus `QUIT`/`SYST`/`NOOP`/`FEAT`),
+returns `230` for `labuser`/`labpass` or `labadmin`/`labsecret` and `530`
+otherwise, and never opens a data channel. FTP sends credentials in plaintext;
+use it only on the loopback lab or explicitly authorized legacy targets.
+
 ### Manual benchmark harness (Phase 6F)
 
 `lab/scripts/benchmark.py` runs the compiled Ophydra binary against the
@@ -126,6 +142,7 @@ python lab/scripts/benchmark.py --mode http-basic --min-interval-ms 1000 --with-
 python lab/scripts/benchmark.py --mode http-form-post --min-interval-ms 0
 python lab/scripts/benchmark.py --mode http-form-get --min-interval-ms 0
 python lab/scripts/benchmark.py --mode ssh --ssh-fingerprint "SHA256:..." --min-interval-ms 0
+python lab/scripts/benchmark.py --mode ftp --min-interval-ms 0
 ```
 
 The script writes one JSON report to stdout (or `--output PATH`) with
@@ -145,7 +162,7 @@ unsafe pacing against real systems.
 ### THC Hydra comparison commands
 
 Run Hydra from the official container inside the Compose network (service
-names `http` and `ssh`, internal ports `8080` and `22`):
+names `http`, `ssh` and `ftp`, internal ports `8080`, `22` and `2121`):
 
 ```bash
 # HTTP Basic
@@ -165,6 +182,10 @@ docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
 # SSH
 docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
   -l labuser -P /fixtures/passwords.txt -s 22 ssh ssh
+
+# FTP
+docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
+  -l labuser -P /fixtures/passwords.txt -s 2121 ftp ftp
 ```
 
 If Hydra is installed on the host instead, target the loopback published
@@ -175,6 +196,7 @@ hydra -l labuser -P lab/fixtures/passwords.txt -s 8080 127.0.0.1 http-get /basic
 hydra -l labuser -P lab/fixtures/passwords.txt -s 8080 127.0.0.1 http-post-form \
   "/login:username=^USER^&password=^PASS^:F=Login failed"
 hydra -l labuser -P lab/fixtures/passwords.txt -s 2222 127.0.0.1 ssh
+hydra -l labuser -P lab/fixtures/passwords.txt -s 2121 127.0.0.1 ftp
 ```
 
 ## Safety and licensing notes
@@ -186,6 +208,9 @@ hydra -l labuser -P lab/fixtures/passwords.txt -s 2222 127.0.0.1 ssh
 - The SSH container allows only the two synthetic users, disables root and
   public-key auth, and limits auth attempts; it is a test target, not a
   hardened production service.
+- The FTP container is a control-only synthetic auth target with two synthetic
+  users and no data channel/file access; it suppresses request/error logging.
+  FTP is plaintext by design and must stay on loopback/isolated lab networks.
 - Ophydra does **not** copy or link Hydra (AGPL-3.0) or Legba (GPL-3.0) code
   or fixtures. The optional Hydra service only runs the official container as a
   separate external process for manual benchmarks; benchmarks are not a CI

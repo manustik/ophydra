@@ -16,9 +16,12 @@ and TCP runtime; **Phase 6D** adds verified `rustls` TLS, built-in `http` and
 `ssh` password adapters and static CLI registration; **Phase 6E** adds lazy
 multi-credential streaming (`--user`/`--user-file` + password file/stdin or
 pair file), bounded deduplication, stop-on-first-success/continue, a global
-`max_attempts` cap and ephemeral `--show-credentials`. Live mode is opt-in and
-requires explicit authorization/scope/credential; simulation remains the
-default. The assets worth protecting are:
+`max_attempts` cap and ephemeral `--show-credentials`. **Phase 7** adds the
+wave-2 `ftp` adapter: a control-only plaintext `USER`/`PASS` check with strict
+options, bounded multiline reply parsing and no data-channel commands or file
+transfers. Live mode is opt-in and requires explicit
+authorization/scope/credential; simulation remains the default. The assets
+worth protecting are:
 
 - integrity of the policy/authorization decision and scope allowlist;
 - confidentiality of credential material, credential files and any real target
@@ -45,8 +48,8 @@ default. The assets worth protecting are:
 | Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
 | Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200), non-negative integer `offset`, status/source allowlist filters and rejected unknown/duplicate query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
 | Credential input → CLI (Phase 6D/6E delivered) | User-supplied `--user`/`--user-file`, password files/stdin, pair files (colon/CSV/TSV) | Passwords only via file/stdin (never argv); files are UTF-8, normalized for BOM/line endings, skip blank/`#` comments, reject control characters and lines >4096 bytes; Cartesian product streamed lazily with per-target cursors and bounded 4096-entry dedup cache; `max_attempts` caps total attempts; `Credential`/cursors redact `Debug`/`Display` and errors omit values; runtime injection via `CheckRequest.credential`; adapter details never include credentials. `--show-credentials` is explicit stdout-only and ephemeral. |
-| CLI/engine → authorized network targets (Phase 6C/6D/6E delivered) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints, missing credentials and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves/connects only scope-authorized endpoints; `rustls` verification always enabled with pinned `webpki-roots`/optional `ca_file`; SSH verifies host keys via known_hosts/fingerprint; no plugins. |
-| Live lab/benchmark → targets (Phase 6B delivered) | Synthetic credentials, local containers | `lab/` Compose services bind host ports to `127.0.0.1`; HTTP server suppresses request logging (GET-form credentials stay out of logs); SSH permits only two synthetic users; standard images only; official Hydra container is an optional profile on the Compose network; no AGPL/GPL code copied; no external targets in CI. |
+| CLI/engine → authorized network targets (Phase 6C/6D/6E, Phase 7 FTP delivered) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints, missing credentials and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves/connects only scope-authorized endpoints; `rustls` verification always enabled with pinned `webpki-roots`/optional `ca_file`; SSH verifies host keys via known_hosts/fingerprint; FTP is control-only plaintext (`USER`/`PASS`, no data channel/file transfer), rejects control characters in credentials, limits replies to 16 KiB/64 lines and maps `421` to `rate_limited`; no plugins. |
+| Live lab/benchmark → targets (Phase 6B/7 delivered) | Synthetic credentials, local containers | `lab/` Compose services bind host ports to `127.0.0.1`; HTTP server suppresses request logging (GET-form credentials stay out of logs); SSH permits only two synthetic users; control-only FTP server suppresses error/credential logging and accepts only two synthetic users; standard images only; official Hydra container is an optional profile on the Compose network; no AGPL/GPL code copied; no external targets in CI. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
 ## Threats and mitigations
@@ -64,12 +67,14 @@ default. The assets worth protecting are:
   reject lab/network mode mismatches, missing endpoints and out-of-scope
   endpoints. The scheduler revalidates scope before each attempt and
   `ophydra-net` connects only resolved addresses from authorized endpoints.
-- **Residual risk:** live `http`/`ssh` adapters are opt-in and require explicit
-  flags/scope/credential, but an operator with valid machine access can still
-  run them; authorization confirmation is not proof of legal permission.
-  Credential lists are supplied by the operator and streamed lazily; further
-  protocol adapters and any credential-model changes remain future reviewed
-  work.
+- **Residual risk:** live `http`/`ssh`/`ftp` adapters are opt-in and require
+  explicit flags/scope/credential, but an operator with valid machine access
+  can still run them; authorization confirmation is not proof of legal
+  permission. FTP sends credentials in plaintext on the control channel and has
+  no TLS/FTPS option in wave 2; it is intended only for explicitly authorized
+  legacy targets or the loopback synthetic lab. Credential lists are supplied
+  by the operator and streamed lazily; further protocol adapters and any
+  credential-model changes remain future reviewed work.
 
 ### Unbounded resource consumption
 
@@ -231,8 +236,24 @@ TLS code.
   disabled in the MVP. No bundled lists or automatic downloads exist.
 - **Residual risk:** credential files remain on disk under the operator's
   filesystem permissions; heuristic redaction cannot detect an unlabeled
-  secret placed in an adapter's free-form text. Adapter reviews and tests must
-  enforce sanitization.
+  secret placed in an adapter's free-form text. FTP transmits credentials in
+  plaintext to the authorized target; there is no on-wire confidentiality and
+  no FTPS support in wave 2. Adapter reviews and tests must enforce
+  sanitization and operators must restrict FTP to the loopback lab or explicit
+  authorized legacy targets.
+- **Phase 7 FTP adapter review (v0.11.0):** `FtpAdapter` lives in `ophydra-net`
+  with strict `{ host, port }` options, contract v2 live metadata
+  (`TransportKind::Tcp`, password auth), scope-checked `connect_tcp`, overall
+  connect/IO timeouts and cancel-safe drop semantics. It parses bounded FTP
+  replies (16 KiB total, 64 lines), validates usernames/passwords against
+  control characters and command injection, classifies `230` accepted,
+  `430`/`530` rejected, `421` rate-limited/lockout (opens circuit breaker),
+  `4xx` unavailable and `5xx`/unexpected protocol errors, and never sends
+  data-channel commands or transfers files. Loopback tests cover accepted,
+  rejected, multiline greeting, `421`, malformed replies and injection before
+  connect; the CLI statically registers `ftp` and the lab adds a synthetic
+  control-only FTP service. Docker/Hydra execution remains external validation
+  tracked in repository issues.
 - **Threat:** uncontrolled concurrency or retries lock out accounts or degrade
   authorized services.
 - **Mitigation:** `max_concurrency` (default 4, range 1–64) and
@@ -251,6 +272,8 @@ TLS code.
   streaming credential sources (single/user files/pair files/stdin), bounded
   deduplication, stop/continue semantics, attempt-budget capping and ephemeral
   `--show-credentials` are implemented and covered by loopback/budget tests.
+  Phase 7 adds the control-only plaintext FTP adapter with the same scope,
+  pacing, credential, budget and redaction controls.
 - **Phase 6F hardening review (v0.10.0):** pure credential pair parsing and
   username/password validation moved into `ophydra-core::credentials` and
   added as the `credential_pairs` cargo-fuzz target alongside the existing
@@ -283,7 +306,7 @@ TLS code.
   copies AGPL/GPL code.
 - **Mitigation:** `lab/` Compose services bind loopback or an isolated network
   with synthetic credentials; CI uses deterministic loopback mocks (Rust mock
-  HTTP/TLS/SSH servers); Hydra is invoked only as an external process/container
+  HTTP/TLS/SSH/FTP servers); Hydra is invoked only as an external process/container
   for manual benchmarks; no Hydra (AGPL-3.0) or Legba (GPL-3.0)
   code/config/fixtures are copied.
 
@@ -322,12 +345,12 @@ pacing/lockout limits, changing trust-store/`rustls` choices, exposing the
 API/dashboard beyond loopback, adding write/execution API endpoints,
 supporting dynamic plugins, or changing `ExecutionMode`. ADR 0010, ADR 0011
 and ADR 0014 are accepted; Phases 6C/6D/6E implement the runtime/config/scope/
-pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters, lazy
-streaming credential sources, bounded deduplication and ephemeral
-`--show-credentials`; Phase 6F adds credential-parser fuzzing, benchmark
-harness/documentation and a local hardening review, with external Docker/Hydra
-validation tracked in repository issues. ADR 0012 Stages 2-3 (manifest
-discovery, out-of-process plugins,
+pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters, wave-2 FTP
+control-only adapter, lazy streaming credential sources, bounded deduplication
+and ephemeral `--show-credentials`; Phase 6F adds credential-parser fuzzing,
+benchmark harness/documentation and a local hardening review, with external
+Docker/Hydra validation tracked in repository issues. ADR 0012 Stages 2-3
+(manifest discovery, out-of-process plugins,
 optional WASM) remain **Proposed** and inactive. ADR 0013 is implemented as the
 loopback-only, read-only local API/dashboard/metrics described above and does
 not add outbound network access or audit execution over HTTP.

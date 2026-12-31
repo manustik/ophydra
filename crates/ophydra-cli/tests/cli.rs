@@ -956,6 +956,17 @@ impl LoopbackHttpAuthServer {
     fn hits(&self) -> usize {
         self.hits.load(Ordering::SeqCst)
     }
+
+    fn wait_for_hits(&self, expected: usize) -> usize {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let hits = self.hits();
+            if hits >= expected || std::time::Instant::now() >= deadline {
+                return hits;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 impl Drop for LoopbackHttpAuthServer {
@@ -1036,7 +1047,11 @@ fn network_run_streams_password_file_and_show_credentials_is_ephemeral() {
         "--show-credentials",
     ]);
     assert!(output.status.success(), "run failed: {}", stderr(&output));
-    assert_eq!(server.hits(), 2, "stops at first accepted credential");
+    assert_eq!(
+        server.wait_for_hits(2),
+        2,
+        "stops at first accepted credential"
+    );
     let value = json_stdout(&output);
     assert_eq!(value["status"], "completed");
     assert_eq!(value["findings"][0]["outcome"], "passed");
@@ -1113,7 +1128,7 @@ fn network_run_pair_file_never_prints_credentials_by_default() {
         "--no-save",
     ]);
     assert!(output.status.success(), "run failed: {}", stderr(&output));
-    assert_eq!(server.hits(), 2);
+    assert_eq!(server.wait_for_hits(2), 2);
     let raw = stdout(&output);
     assert!(!raw.contains("labpass"));
     assert!(!raw.contains("secretvalue"));
@@ -1155,7 +1170,7 @@ fn network_run_reads_single_password_from_stdin() {
         "stdin run failed: {}",
         stderr(&output)
     );
-    assert_eq!(server.hits(), 1);
+    assert_eq!(server.wait_for_hits(1), 1);
     let raw = stdout(&output);
     assert!(!raw.contains("labpass"));
     let value: Value = serde_json::from_str(&raw).expect("json stdout");
@@ -1305,7 +1320,7 @@ fn network_run_streams_user_and_password_files_without_leaking() {
         "--no-save",
     ]);
     assert!(output.status.success(), "run failed: {}", stderr(&output));
-    assert_eq!(server.hits(), 2);
+    assert_eq!(server.wait_for_hits(2), 2);
     let raw = stdout(&output);
     assert!(!raw.contains("labpass"));
     assert!(!raw.contains("labuser"));
@@ -1314,4 +1329,28 @@ fn network_run_streams_user_and_password_files_without_leaking() {
     assert_eq!(value["findings"][0]["outcome"], "passed");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn network_ftp_config_validates_and_requires_credential() {
+    let fixture_path = fixture("network_ftp.toml");
+    let fixture_text = fixture_path.to_str().expect("utf-8 path");
+
+    let valid = run(&["config", "validate", fixture_text]);
+    assert!(
+        valid.status.success(),
+        "network ftp config validates: {}",
+        stderr(&valid)
+    );
+    let text = stdout(&valid);
+    assert!(text.contains("adapter=ftp"), "{text}");
+    assert!(text.contains("mode=network"), "{text}");
+
+    let unauthorized = run(&["run", fixture_text, "--no-save"]);
+    assert_eq!(unauthorized.status.code(), Some(2));
+    assert!(stderr(&unauthorized).contains("--authorized"));
+
+    let no_credential = run(&["run", fixture_text, "--authorized", "--no-save"]);
+    assert_eq!(no_credential.status.code(), Some(2));
+    assert!(stderr(&no_credential).contains("runtime credential"));
 }

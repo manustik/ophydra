@@ -110,7 +110,7 @@ Orchestration over Tokio.
   target advances.
 - `RunControl`: clonable cancellation handle.
 
-### `ophydra-net` (Phase 6C/6D)
+### `ophydra-net` (Phase 6C/6D/7)
 
 Live network runtime and built-in adapters isolated from the core and engine.
 It provides:
@@ -124,11 +124,16 @@ It provides:
   bounded HTTP/1.1 response parsing, rate-limit/status classification);
 - `SshAdapter` (`ssh`: pure-Rust `russh` password auth, required host-key
   verification via `known_hosts_file` and/or `server_fingerprint`, scope-checked
-  TCP connect).
+  TCP connect);
+- `FtpAdapter` (`ftp`, wave 2: strict `{ host, port }` options; plaintext
+  control-channel-only `USER`/`PASS` check; bounded multiline reply parser,
+  `230` accepted, `430`/`530` rejected, `421` rate-limited, `4xx` unavailable,
+  `5xx`/unexpected protocol errors; credential control-character/length
+  rejection; no data-channel commands or file transfer).
 
-Both adapters require a runtime `Credential`, declare `network_access = true`
-and are statically registered in `ophydra-cli` alongside the simulator. The
-crate is the eighth publishable workspace crate; its first crates.io
+All three adapters require a runtime `Credential`, declare `network_access =
+true` and are statically registered in `ophydra-cli` alongside the simulator.
+The crate is the eighth publishable workspace crate; its first crates.io
 publication uses a temporary maintainer token, after which Trusted Publishing
 applies (ADR 0014).
 
@@ -269,21 +274,24 @@ rendered from the stored `AuditResult` without re-executing anything.
   non-published workspace example proving an external crate can implement the
   contract, pass conformance and register statically through
   `ophydra_engine::AdapterRegistry` without changing core or engine. The default
-  `ophydra` CLI links the simulator plus the built-in reviewed `http`/`ssh`
-  adapters from `ophydra-net`.
+  `ophydra` CLI links the simulator plus the built-in reviewed `http`/`ssh`/
+  `ftp` adapters from `ophydra-net`.
 - **ADR 0013 (local operational API): accepted and implemented in v0.6.0,
   extended in v0.6.1.** Loopback-only, read-only HTTP dashboard/API/metrics in
   `ophydra-cli`; no remote access, TLS, write endpoints or audit execution over
   HTTP.
-- **ADR 0010/0011/0014 (Phase 6 live mode): accepted; Phases 6C, 6D and 6E
-  implemented.** TLS, HTTP/SSH adapters, static CLI registration, lazy
-  streaming credential sources, bounded deduplication and ephemeral
-  `--show-credentials` are present; Phase 6F hardening/benchmarks remain.
+- **ADR 0010/0011/0014 (Phase 6 live mode): accepted; Phases 6C–6F and the
+  Phase 7 wave-2 `ftp` adapter implemented.** TLS, HTTP/SSH/FTP adapters,
+  static CLI registration, lazy streaming credential sources, bounded
+  deduplication, ephemeral `--show-credentials`, hardening/fuzzing and the
+  manual benchmark harness are present. `smb`, `rdp` and database adapters
+  remain future reviewed work; external Docker/Hydra validation is tracked in
+  repository issues.
 - **Still Proposed, not implemented or active:** ADR 0012 Stages 2–3
   (manifest-based plugin discovery, signing, out-of-process plugins, optional
   WASM; dynamic library loading rejected).
 
-#### Phase 6 live architecture (6C/6D/6E delivered; 6F pending)
+#### Phase 6 live architecture (6C–6F delivered; Phase 7 FTP wave 2)
 
 - **Execution gates (6C delivered):** `ExecutionMode::Network` (`mode =
   "network"`) is in `ophydra-core`; configuration supports top-level
@@ -307,8 +315,8 @@ rendered from the stored `AuditResult` without re-executing anything.
   breaker on `ErrorCategory::RateLimited` (mapped to `skipped` plus
   `rate_limited`), finalizing pending attempts for that endpoint without
   launching them. No stealth/evasion/proxies.
-- **Static crate `ophydra-net`:** holds the runtime plus built-in `http`/`ssh`
-  adapters registered statically in `ophydra-cli`; it is the eighth publishable
+- **Static crate `ophydra-net`:** holds the runtime plus built-in `http`/`ssh`/
+  `ftp` adapters registered statically in `ophydra-cli`; it is the eighth publishable
   crate (first publication with a temporary maintainer token
   registered/deleted). `ophydra-core` stays free of
   Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
@@ -338,14 +346,18 @@ rendered from the stored `AuditResult` without re-executing anything.
   pure-Rust `russh` SSH password auth with required host-key verification
   (`known_hosts_file` and/or `server_fingerprint`), no FFI/unsafe in Ophydra.
 - **Protocol waves:** wave 1 `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh`
-  delivered in `ophydra-net` with loopback tests; wave 2 `ftp`, `smb`, `rdp`,
-  database protocols remain future (each adapter requires its own review, live
-  metadata, classification tests, conformance and loopback/lab tests before
-  activation).
-- **Lab (Phase 6B delivered):** repository `lab/` Compose uses standard images
+  delivered in `ophydra-net` with loopback tests; wave 2 `ftp` delivered in
+  v0.11.0 as a control-only plaintext `USER`/`PASS` adapter with strict
+  metadata, classification tests, loopback tests and a synthetic lab service
+  (no data channel or file transfer; FTP credentials are sent in clear and the
+  adapter is only for authorized legacy targets/local lab). `smb`, `rdp` and
+  database protocols remain future (each requires its own review, live
+  metadata, classification tests, conformance and loopback/lab tests).
+- **Lab (Phase 6B/7 delivered):** repository `lab/` Compose uses standard images
   (`python:3.12-alpine`, `alpine:3.20`) and synthetic credentials on loopback
-  host ports (`127.0.0.1:8080` HTTP Basic/Form GET/POST, `127.0.0.1:2222` SSH);
-  optional official `vanhauser/hydra` container profile for manual benchmarks;
+  host ports (`127.0.0.1:8080` HTTP Basic/Form GET/POST, `127.0.0.1:2222` SSH,
+  `127.0.0.1:2121` control-only FTP); optional official `vanhauser/hydra`
+  container profile for manual benchmarks;
   smoke script in `lab/scripts/smoke.py`; no Hydra (AGPL-3.0) or Legba
   (GPL-3.0) code/config copied; CI uses loopback mocks only and does not require
   Docker.
@@ -459,12 +471,15 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Network runtime/adapter tests: `crates/ophydra-net/tests/runtime.rs` cover
   loopback authorization, TCP connect, denied/unsupported transports and error
   mapping; `crates/ophydra-net/tests/adapters.rs` runs loopback HTTP Basic/Form
-  mock servers, an in-process verified-TLS HTTP server (rcgen test CA) and an
-  in-process `russh` SSH server for password/host-key classification.
+  mock servers, an in-process verified-TLS HTTP server (rcgen test CA), an
+  in-process `russh` SSH server for password/host-key classification and an
+  in-process FTP control server for accepted/rejected/rate-limited/malformed
+  reply tests and credential-injection rejection.
 - Simulator tests: `crates/ophydra-lab/tests/simulator.rs`.
-- Local live-mode lab (Phase 6B): `lab/` contains loopback-only Compose
-  services for HTTP Basic/Form and SSH with synthetic fixtures, an optional
-  Hydra container profile and `lab/scripts/smoke.py`; it is manual/local and not
+- Local live-mode lab (Phase 6B/7): `lab/` contains loopback-only Compose
+  services for HTTP Basic/Form, SSH and control-only FTP with synthetic
+  fixtures, an optional Hydra container profile and `lab/scripts/smoke.py`
+  (checks HTTP, SSH banner and FTP banner); it is manual/local and not
   required by CI. Phase 6F adds `lab/scripts/benchmark.py` for manual
   Ophydra-vs-Hydra runs with synthetic fixtures; Docker/Hydra execution cannot
   run in the maintainer environment and is tracked in repository issues.

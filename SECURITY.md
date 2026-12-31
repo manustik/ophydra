@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.10.x (Phase 6F hardening/fuzz/benchmark harness; opt-in live HTTP/SSH; simulation default) | Yes |
-| 0.9.x | Best effort; upgrade recommended |
-| 0.8.x and earlier | Unsupported |
+| 0.11.x (Phase 7 wave-2 FTP adapter; opt-in live HTTP/SSH/FTP; simulation default) | Yes |
+| 0.10.x | Best effort; upgrade recommended |
+| 0.9.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -42,7 +42,9 @@ mode. Phase 6D/6E add verified `rustls` TLS, built-in HTTP/SSH password
 adapters and streaming user-supplied credential sources (single user/password,
 user/password files, stdin password, colon/CSV/TSV pair files, bounded
 deduplication, stop-on-first-success/continue and ephemeral
-`--show-credentials`) under ADR 0010/0011/0014; bundled
+`--show-credentials`) under ADR 0010/0011/0014; Phase 7 adds the wave-2 `ftp`
+control-only plaintext `USER`/`PASS` adapter (no data channel or file transfer;
+plaintext FTP only for explicitly authorized targets/local lab). Bundled
 dictionaries/credential lists, stealth, lockout evasion and unauthenticated
 probing remain out of scope. In scope:
 
@@ -184,8 +186,12 @@ Out of scope:
   in history/reports/events/logs. Phase 6F adds `credential_pairs` fuzzing,
   core pair-parser hardening, a manual Docker/Hydra benchmark harness and a
   threat-model review; Docker/Hydra execution is tracked in repository issues
-  and was not run in the maintainer environment. ADR 0012 Stages 2-3 plugins
-  remain Proposed and inactive. Additional adapters require their own review,
+  and was not run in the maintainer environment. Phase 7 adds the wave-2 `ftp`
+  adapter (control-only plaintext `USER`/`PASS`, strict options, bounded reply
+  parsing, `421` rate-limit classification, no data channel) and a synthetic
+  loopback FTP lab service; FTP credentials are not confidential on the wire,
+  so use is restricted to explicit authorization/local lab. ADR 0012 Stages
+  2-3 plugins remain Proposed and inactive. Additional adapters require their own review,
   loopback-only tests, `cargo-deny`, MSRV and updated threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
