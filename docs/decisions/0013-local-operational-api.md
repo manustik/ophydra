@@ -1,6 +1,6 @@
 # ADR 0013: Local read-only operational API, dashboard and metrics
 
-- **Status:** Accepted and implemented in v0.6.0 (Phase 5A)
+- **Status:** Accepted and implemented in v0.6.0; extended in v0.6.1 (Phase 5A)
 - **Date:** 2026-12-30
 - **Phase:** 5 (Operational tooling)
 
@@ -43,8 +43,13 @@ HTTP endpoints is constrained.
 3. **Read-only endpoints.** The API exposes only:
    - `GET /` — server-rendered HTML dashboard (latest 50 runs);
    - `GET /api/health` — `{"status":"ok","name":"ophydra","version":...}`;
-   - `GET /api/runs?limit=N` — `{"runs":[RunSummary...]}` (default 20, valid
-     range 1–200, unknown query parameters rejected);
+   - `GET /api/version` — crate version and `api_version`;
+   - `GET /api/capabilities` — read-only/loopback flags, endpoint list, report
+     formats, allowed filter values and pagination bounds;
+   - `GET /api/runs` — paginated `{"runs":[RunSummary...],"total":...,
+     "limit":...,"offset":...,"has_more":...}` with optional `limit` (default
+     20, range 1–200), `offset` (default 0), `status` and `source` filters;
+     unknown, duplicate or malformed query parameters are rejected;
    - `GET /api/runs/{run_id}` — `StoredRun` JSON;
    - `GET /api/runs/{run_id}/report/{json|csv|html}` — rendered report with
      the appropriate content type;
@@ -107,3 +112,15 @@ HTTP endpoints is constrained.
 - CI `coverage` remains informational; the `security-guard` sensitive paths
   already cover `crates/**`, so no workflow change is required for this
   increment.
+
+## Implementation notes (v0.6.1 — local API usability)
+
+- Adds read-only, validated query filters (`status`, `source`) and offset
+  pagination metadata (`total`, `limit`, `offset`, `has_more`) to `GET
+  /api/runs`, backed by `RunStore::count_runs_filtered` and
+  `RunStore::list_runs_filtered`.
+- Adds `GET /api/version` and `GET /api/capabilities` so local clients can
+  discover the API version and supported read-only features.
+- No new endpoints with side effects, no new dependencies and no change to the
+  loopback-only/read-only security model; unknown, duplicate and invalid query
+  parameters return structured `400` errors.

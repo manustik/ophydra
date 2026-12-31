@@ -236,10 +236,39 @@ matching the listener); other hosts are rejected with `400 invalid_host`.
 |---|---|
 | `GET /` | Self-contained HTML dashboard listing up to 50 recent runs with links to reports; inline CSS only, no JavaScript or external resources. |
 | `GET /api/health` | `{"status":"ok","name":"ophydra","version":"<crate version>"}` |
-| `GET /api/runs` | `{"runs":[RunSummary...]}` (the `HistoryList` shape above). Optional query parameter `limit` in `1..=200`, default 20. Unknown query parameters are rejected. |
+| `GET /api/version` | `{"name":"ophydra","version":"<crate version>","api_version":1}` |
+| `GET /api/capabilities` | API version, `read_only: true`, `loopback_only: true`, endpoint list, report formats, allowed run filter values and pagination bounds. |
+| `GET /api/runs` | Paginated `RunSummary` list with `total`, `limit`, `offset` and `has_more` (see below). |
 | `GET /api/runs/{run_id}` | `StoredRun` JSON (the `history show` shape above). |
 | `GET /api/runs/{run_id}/report/{json\|csv\|html}` | Report in the selected format: `AuditResult` JSON (`application/json; charset=utf-8`), CSV (`text/csv; charset=utf-8`) or self-contained HTML (`text/html; charset=utf-8`). |
 | `GET /metrics` | Prometheus text exposition (`text/plain; version=0.0.4; charset=utf-8`). |
+
+`/api/runs` accepts only these optional query parameters (unknown or duplicate
+parameters are rejected with `400 invalid_query`):
+
+| Parameter | Values | Default |
+|---|---|---|
+| `limit` | integer `1..=200` | `20` |
+| `offset` | non-negative integer | `0` |
+| `status` | `created`, `validating`, `running`, `completed`, `cancelled`, `timed_out`, `failed` | no filter |
+| `source` | `demo`, `run`, `replay` | no filter |
+
+Response shape:
+
+```json
+{
+  "runs": ["RunSummary entries, newest first"],
+  "total": 3,
+  "limit": 20,
+  "offset": 0,
+  "has_more": false
+}
+```
+
+`total` is the number of matching runs before pagination and `has_more` is
+`true` when additional matching runs exist after this page. Pagination is
+offset-based; concurrent writes can shift offsets between requests. The
+`status` and `source` filters combine with logical AND.
 
 Errors use a structured JSON body:
 
@@ -252,11 +281,13 @@ Errors use a structured JSON body:
 }
 ```
 
-Error codes: `missing_host`/`invalid_host` (`400`), `invalid_query` (`400`),
-`invalid_limit` (`400`), `invalid_run_id` (`400`),
-`unsupported_report_format` (`400`), `run_not_found` (`404`), `not_found`
-(`404`) and `internal_error` (`500`, generic message; details are logged only
-to stderr). Unsupported HTTP methods receive `405`.
+Error codes: `missing_host`/`invalid_host` (`400`), `invalid_query` (`400`,
+unknown/duplicate/malformed query parameters), `invalid_limit` (`400`),
+`invalid_offset` (`400`), `invalid_status` (`400`), `invalid_source` (`400`),
+`invalid_run_id` (`400`), `unsupported_report_format` (`400`),
+`run_not_found` (`404`), `not_found` (`404`) and `internal_error` (`500`,
+generic message; details are logged only to stderr). Unsupported HTTP methods
+receive `405`.
 
 `/metrics` exposes:
 

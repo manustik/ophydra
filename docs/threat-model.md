@@ -29,7 +29,7 @@ plugins) are documents only and not active. The assets worth protecting are:
 | Event/result → logs/output | Metadata, details | Centralized redaction (`SecretString`, `sanitize_text`, `sanitize_metadata`); JSON stdout kept separate from stderr logs. |
 | CLI → SQLite history | Configuration snapshots, results, run ids | Versioned migrations (`PRAGMA user_version`), fail-closed on newer schemas, foreign keys, busy timeout, typed decode errors; replay re-validates snapshots through the normal compiler/policy/adapter checks. |
 | Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
-| Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200) and rejected unknown query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
+| Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200), non-negative integer `offset`, status/source allowlist filters and rejected unknown/duplicate query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
 ## Threats and mitigations
@@ -154,12 +154,15 @@ plugins) are documents only and not active. The assets worth protecting are:
   reuse the `ophydra-report` escaping/CSP renderer.
 - **Threat:** unbounded query parameters or unsupported paths cause resource
   exhaustion or information disclosure.
-- **Mitigation:** `/api/runs` accepts only `limit` in `1..=200` (default 20)
-  and rejects unknown query parameters; run ids must parse as
-  `AuditRunId` UUIDs; report formats are an explicit allowlist; error
-  responses use a generic `{"error":{"code","message"}}` shape and internal
-  store failures are logged without paths or details; the dashboard is capped
-  at 50 runs.
+- **Mitigation:** `/api/runs` accepts only `limit` in `1..=200` (default 20),
+  `offset` as a non-negative integer (`u32`), `status` in the
+  `ExecutionStatus` allowlist and `source` in the `RunSource` allowlist, with
+  unknown, duplicate or malformed parameters rejected before any store query;
+  run ids must parse as `AuditRunId` UUIDs; report formats are an explicit
+  allowlist; error responses use a generic `{"error":{"code","message"}}` shape
+  and internal store failures are logged without paths or details; the
+  dashboard is capped at 50 runs. `/api/version` and `/api/capabilities` expose
+  only static build/API metadata.
 - **Residual risk:** any local process or user with access to the loopback
   interface can read the same synthetic simulation history available to the
   local CLI; this matches the existing local-file trust model and the database

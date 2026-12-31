@@ -43,10 +43,12 @@ code, comments or tests are used.
   guide [`docs/adapters.md`](docs/adapters.md) and a complete external simulated
   adapter example (`examples/custom-adapter`, not published, not linked into the
   default CLI; ADR 0012 Stage 1 — static integration only, no dynamic plugins).
-- Local operational tooling (v0.6.0, ADR 0013): `ophydra serve` exposes a
-  loopback-only, read-only HTML dashboard, JSON API for stored runs/reports and
-  Prometheus `/metrics`; no write endpoints, no CORS, no TLS, no remote access
-  and no audit execution over HTTP.
+- Local operational tooling (v0.6.0, extended in v0.6.1; ADR 0013):
+  `ophydra serve` exposes a loopback-only, read-only HTML dashboard, JSON API
+  for stored runs/reports (with `status`/`source` filters and `limit`/`offset`
+  pagination, plus `/api/version` and `/api/capabilities`) and Prometheus
+  `/metrics`; no write endpoints, no CORS, no TLS, no remote access and no
+  audit execution over HTTP.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
@@ -136,7 +138,7 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
 | `ophydra replay <RUN_ID>` | Re-validate and re-execute the stored configuration snapshot; links the new run via `replayed_from`. |
 | `ophydra export <RUN_ID> --report json\|csv\|html [--output PATH]` | Export a stored run as JSON, CSV or a self-contained HTML report. |
-| `ophydra serve [--bind ADDR]` | Loopback-only read-only dashboard (`/`), JSON API (`/api/health`, `/api/runs`, `/api/runs/<RUN_ID>`, report downloads) and Prometheus `/metrics`; default `127.0.0.1:7878`. Non-loopback binds are rejected. |
+| `ophydra serve [--bind ADDR]` | Loopback-only read-only dashboard (`/`), JSON API (`/api/health`, `/api/version`, `/api/capabilities`, filtered/paginated `/api/runs`, `/api/runs/<RUN_ID>`, report downloads) and Prometheus `/metrics`; default `127.0.0.1:7878`. Non-loopback binds are rejected. |
 | `ophydra completions <SHELL>` | Shell completions for bash, zsh, fish, PowerShell or elvish. |
 | `ophydra man` | Generated roff man page. |
 

@@ -107,6 +107,33 @@ fn serve_binary_exposes_read_only_local_endpoints() {
     assert_eq!(health_json["status"], "ok");
     assert_eq!(health_json["version"], env!("CARGO_PKG_VERSION"));
 
+    let version = get(port, &host, "/api/version");
+    assert!(version.starts_with("HTTP/1.1 200 OK"), "{version}");
+    let version_json: Value = serde_json::from_str(body(&version)).expect("version json");
+    assert_eq!(version_json["api_version"], 1);
+    assert_eq!(version_json["version"], env!("CARGO_PKG_VERSION"));
+
+    let capabilities = get(port, &host, "/api/capabilities");
+    assert!(
+        capabilities.starts_with("HTTP/1.1 200 OK"),
+        "{capabilities}"
+    );
+    let capabilities_json: Value =
+        serde_json::from_str(body(&capabilities)).expect("capabilities json");
+    assert_eq!(capabilities_json["read_only"], true);
+    assert_eq!(capabilities_json["loopback_only"], true);
+
+    let filtered = get(
+        port,
+        &host,
+        "/api/runs?status=completed&source=demo&limit=1&offset=0",
+    );
+    assert!(filtered.starts_with("HTTP/1.1 200 OK"), "{filtered}");
+    let filtered_json: Value = serde_json::from_str(body(&filtered)).expect("list json");
+    assert_eq!(filtered_json["total"], 1);
+    assert_eq!(filtered_json["has_more"], false);
+    assert_eq!(filtered_json["runs"][0]["run_id"], run_id);
+
     let dashboard = get(port, &host, "/");
     assert!(dashboard.starts_with("HTTP/1.1 200 OK"), "{dashboard}");
     assert!(body(&dashboard).contains(&run_id));

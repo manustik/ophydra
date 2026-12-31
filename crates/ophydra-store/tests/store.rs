@@ -24,6 +24,10 @@ fn timestamp(raw: &str) -> Timestamp {
 }
 
 fn sample_result() -> AuditResult {
+    sample_result_with_status(ExecutionStatus::Completed)
+}
+
+fn sample_result_with_status(status: ExecutionStatus) -> AuditResult {
     let findings = vec![
         AuditFinding {
             target: TargetId::new("lab-accepted").expect("valid target"),
@@ -41,8 +45,18 @@ fn sample_result() -> AuditResult {
     AuditResult::new(
         AuditRunId::generate(),
         AdapterId::new("simulator").expect("valid adapter"),
-        ExecutionStatus::Completed,
+        status,
         findings,
+    )
+}
+
+fn run_with(recorded_at: &str, status: ExecutionStatus, source: RunSource) -> StoredRun {
+    StoredRun::at(
+        timestamp(recorded_at),
+        sample_result_with_status(status),
+        source,
+        "version = 1\nadapter = \"simulator\"\n",
+        None,
     )
 }
 
@@ -102,6 +116,103 @@ fn in_memory_store_round_trips_and_lists_runs() {
     let limited = store.list_runs(2).expect("lists");
     assert_eq!(limited.len(), 2);
     assert!(store.list_runs(0).expect("lists").is_empty());
+}
+
+#[test]
+fn filtered_listing_counting_and_offset_pagination_work() {
+    let store = RunStore::open_in_memory().expect("opens");
+    let first = run_with(
+        "2026-12-30T10:00:00Z",
+        ExecutionStatus::Completed,
+        RunSource::Run,
+    );
+    let second = run_with(
+        "2026-12-30T11:00:00Z",
+        ExecutionStatus::Failed,
+        RunSource::Demo,
+    );
+    let replay = run_with(
+        "2026-12-30T12:00:00Z",
+        ExecutionStatus::Completed,
+        RunSource::Replay,
+    );
+    store.save_run(&first).expect("saves first");
+    store.save_run(&second).expect("saves second");
+    store.save_run(&replay).expect("saves replay");
+
+    assert_eq!(store.count_runs_filtered(None, None).expect("count"), 3);
+    assert_eq!(
+        store
+            .count_runs_filtered(Some(ExecutionStatus::Completed), None)
+            .expect("count"),
+        2
+    );
+    assert_eq!(
+        store
+            .count_runs_filtered(None, Some(RunSource::Demo))
+            .expect("count"),
+        1
+    );
+    assert_eq!(
+        store
+            .count_runs_filtered(Some(ExecutionStatus::Completed), Some(RunSource::Run))
+            .expect("count"),
+        1
+    );
+    assert_eq!(
+        store
+            .count_runs_filtered(Some(ExecutionStatus::TimedOut), Some(RunSource::Replay))
+            .expect("count"),
+        0
+    );
+
+    let completed = store
+        .list_runs_filtered(10, 0, Some(ExecutionStatus::Completed), None)
+        .expect("lists");
+    assert_eq!(
+        completed.iter().map(|run| run.run_id).collect::<Vec<_>>(),
+        vec![replay.run_id, first.run_id]
+    );
+
+    let demo = store
+        .list_runs_filtered(10, 0, None, Some(RunSource::Demo))
+        .expect("lists");
+    assert_eq!(demo.len(), 1);
+    assert_eq!(demo[0].run_id, second.run_id);
+
+    let combined = store
+        .list_runs_filtered(
+            10,
+            0,
+            Some(ExecutionStatus::Completed),
+            Some(RunSource::Run),
+        )
+        .expect("lists");
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].run_id, first.run_id);
+
+    let page = store.list_runs_filtered(1, 1, None, None).expect("lists");
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].run_id, second.run_id);
+
+    let second_page = store.list_runs_filtered(2, 1, None, None).expect("lists");
+    assert_eq!(
+        second_page.iter().map(|run| run.run_id).collect::<Vec<_>>(),
+        vec![second.run_id, first.run_id]
+    );
+
+    assert!(
+        store
+            .list_runs_filtered(10, 99, None, None)
+            .expect("lists")
+            .is_empty()
+    );
+    assert!(
+        store
+            .list_runs_filtered(10, 0, Some(ExecutionStatus::TimedOut), None)
+            .expect("lists")
+            .is_empty()
+    );
 }
 
 #[test]
