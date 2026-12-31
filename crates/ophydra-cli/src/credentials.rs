@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use ophydra_core::credentials::{
-    Credential, CredentialCursor, CredentialSource, CredentialSourceError,
+    Credential, CredentialCursor, CredentialPairFormat, CredentialSource, CredentialSourceError,
+    parse_credential_pair, validate_credential_password, validate_credential_username,
 };
 use ophydra_core::models::ExecutionMode;
 
@@ -101,7 +102,8 @@ pub(crate) fn load(
         let Some(user) = options.user else {
             bail!("--password-stdin requires --user; it cannot be combined with --user-file");
         };
-        validate_username(user).map_err(|message| anyhow::anyhow!("invalid --user: {message}"))?;
+        validate_credential_username(user)
+            .map_err(|error| anyhow::anyhow!("invalid --user: {}", error.message()))?;
         let password = read_single_password_from_stdin()?;
         return Ok(Some(Arc::new(CliCredentialSource::Single(
             Credential::new(user, password),
@@ -109,7 +111,8 @@ pub(crate) fn load(
     }
 
     let users = if let Some(user) = options.user {
-        validate_username(user).map_err(|message| anyhow::anyhow!("invalid --user: {message}"))?;
+        validate_credential_username(user)
+            .map_err(|error| anyhow::anyhow!("invalid --user: {}", error.message()))?;
         UserSourceSpec::Single(user.to_owned())
     } else {
         let Some(path) = options.user_file else {
@@ -149,8 +152,8 @@ fn read_single_password_from_stdin() -> anyhow::Result<String> {
     if password.contains(['\r', '\n']) {
         bail!("password from stdin must be a single line");
     }
-    validate_password(password)
-        .map_err(|message| anyhow::anyhow!("password from stdin: {message}"))?;
+    validate_credential_password(password)
+        .map_err(|error| anyhow::anyhow!("password from stdin: {}", error.message()))?;
     Ok(password.to_owned())
 }
 
@@ -387,8 +390,8 @@ impl UserCursor {
                 let Some((line_number, line)) = reader.next_content_line()? else {
                     return Ok(None);
                 };
-                if let Err(message) = validate_username(&line) {
-                    return Err(reader.error(line_number, message));
+                if let Err(error) = validate_credential_username(&line) {
+                    return Err(reader.error(line_number, error.message()));
                 }
                 if *deduplicate && !seen.allow(&line) {
                     continue;
@@ -430,8 +433,8 @@ impl PasswordCursor {
             let Some((line_number, line)) = self.reader.next_content_line()? else {
                 return Ok(None);
             };
-            if let Err(message) = validate_password(&line) {
-                return Err(self.reader.error(line_number, message));
+            if let Err(error) = validate_credential_password(&line) {
+                return Err(self.reader.error(line_number, error.message()));
             }
             if self.deduplicate && !self.seen.allow(&line) {
                 continue;
@@ -530,104 +533,25 @@ impl CredentialCursor for PairCursor {
             let Some((line_number, line)) = self.reader.next_content_line()? else {
                 return Ok(None);
             };
-            let (user, password) = parse_pair_line(&line, self.format)
-                .map_err(|message| self.reader.error(line_number, message))?;
-            if let Err(message) = validate_username(&user) {
-                return Err(self.reader.error(line_number, message));
-            }
-            if let Err(message) = validate_password(&password) {
-                return Err(self.reader.error(line_number, message));
-            }
-            if self.deduplicate && !self.seen.allow(&(user.clone(), password.clone())) {
-                continue;
-            }
-            return Ok(Some(Credential::new(user, password)));
-        }
-    }
-}
-
-fn parse_pair_line(line: &str, format: PairFormat) -> Result<(String, String), String> {
-    match format {
-        PairFormat::Colon => {
-            let Some((user, password)) = line.split_once(':') else {
-                return Err("expected username:password".to_owned());
+            let format = match self.format {
+                PairFormat::Colon => CredentialPairFormat::Colon,
+                PairFormat::Csv => CredentialPairFormat::Csv,
+                PairFormat::Tsv => CredentialPairFormat::Tsv,
             };
-            Ok((user.to_owned(), password.to_owned()))
-        }
-        PairFormat::Csv => parse_delimited_pair(line, ','),
-        PairFormat::Tsv => parse_delimited_pair(line, '\t'),
-    }
-}
-
-fn parse_delimited_pair(line: &str, delimiter: char) -> Result<(String, String), String> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut fields: Vec<String> = Vec::new();
-    let mut index = 0;
-    loop {
-        let mut field = String::new();
-        if index < chars.len() && chars[index] == '"' {
-            index += 1;
-            let mut closed = false;
-            while index < chars.len() {
-                if chars[index] == '"' {
-                    if index + 1 < chars.len() && chars[index + 1] == '"' {
-                        field.push('"');
-                        index += 2;
-                    } else {
-                        index += 1;
-                        closed = true;
-                        break;
-                    }
-                } else {
-                    field.push(chars[index]);
-                    index += 1;
+            let credential = parse_credential_pair(&line, format)
+                .map_err(|error| self.reader.error(line_number, error.message()))?;
+            if self.deduplicate {
+                let key = (
+                    credential.username().to_owned(),
+                    credential.expose_password().to_owned(),
+                );
+                if !self.seen.allow(&key) {
+                    continue;
                 }
             }
-            if !closed {
-                return Err("unterminated quoted field".to_owned());
-            }
-            if index < chars.len() && chars[index] != delimiter {
-                return Err("unexpected characters after closing quote".to_owned());
-            }
-        } else {
-            while index < chars.len() && chars[index] != delimiter {
-                if chars[index] == '"' {
-                    return Err("unexpected quote in unquoted field".to_owned());
-                }
-                field.push(chars[index]);
-                index += 1;
-            }
-        }
-        fields.push(field);
-        if index >= chars.len() {
-            break;
-        }
-        index += 1;
-        if fields.len() >= 2 {
-            return Err("expected exactly two fields".to_owned());
+            return Ok(Some(credential));
         }
     }
-    if fields.len() != 2 {
-        return Err("expected exactly two fields".to_owned());
-    }
-    Ok((fields.remove(0), fields.remove(0)))
-}
-
-fn validate_username(raw: &str) -> Result<(), &'static str> {
-    if raw.is_empty() || raw.chars().any(char::is_control) {
-        return Err("username must be non-empty and must not contain control characters");
-    }
-    Ok(())
-}
-
-fn validate_password(raw: &str) -> Result<(), &'static str> {
-    if raw.is_empty() {
-        return Err("password must be non-empty");
-    }
-    if raw.chars().any(char::is_control) {
-        return Err("password must not contain control characters");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

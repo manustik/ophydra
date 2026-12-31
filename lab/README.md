@@ -106,6 +106,42 @@ port (`ssh-keyscan`/`ssh-keygen` if installed, or your SSH tooling), then use an
 Never disable host-key verification; use a temporary `known_hosts` file or
 fingerprint for the synthetic lab key.
 
+### Manual benchmark harness (Phase 6F)
+
+`lab/scripts/benchmark.py` runs the compiled Ophydra binary against the
+loopback lab and optionally invokes Hydra with the same synthetic fixtures. It
+never starts containers and never prints credential values. Build Ophydra
+first, start the lab, then run the modes you want to compare:
+
+```bash
+cargo build --release -p ophydra-cli
+
+# Explicit local-lab pacing (prints the expected min_interval_ms warning):
+python lab/scripts/benchmark.py --mode http-basic --min-interval-ms 0 --with-hydra
+
+# Default pacing baseline (min_interval_ms = 1000):
+python lab/scripts/benchmark.py --mode http-basic --min-interval-ms 1000 --with-hydra
+
+# Other modes:
+python lab/scripts/benchmark.py --mode http-form-post --min-interval-ms 0
+python lab/scripts/benchmark.py --mode http-form-get --min-interval-ms 0
+python lab/scripts/benchmark.py --mode ssh --ssh-fingerprint "SHA256:..." --min-interval-ms 0
+```
+
+The script writes one JSON report to stdout (or `--output PATH`) with
+`duration_s`, Ophydra `attempts`/`attempts_per_s`, finding `outcome`, and
+optional Hydra timing/attempts when `--with-hydra` is passed. Hydra uses the
+host `hydra` binary if available (`--hydra-binary` or `PATH`), otherwise the
+official Compose `hydra` profile with `/fixtures/passwords.txt`; custom
+password files therefore require a host Hydra binary. Attempt parsing for
+Hydra is best effort because its output format varies by version.
+
+Use synthetic fixtures only, keep the default loopback ports, and report the
+OS/architecture, Docker/Hydra versions, mode, pacing setting, and the full JSON
+report in the benchmark tracking issue. Compare both default pacing and the
+explicit local-lab lowered pacing; never use a benchmark result to justify
+unsafe pacing against real systems.
+
 ### THC Hydra comparison commands
 
 Run Hydra from the official container inside the Compose network (service

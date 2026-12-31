@@ -142,11 +142,11 @@ usage feedback.
   - OpenTelemetry integration and additional metrics.
   - Containerized test environments.
 
-## Phase 6 - Live auditing (6C/6D/6E delivered; 6F pending)
+## Phase 6 - Live auditing (6C/6D/6E/6F delivered; external lab validation tracked in issues)
 
 Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); v0.8.0 added
-opt-in live HTTP/SSH mode and v0.9.0 adds lazy streaming multi-credential
-input:
+opt-in live HTTP/SSH mode, v0.9.0 added lazy streaming multi-credential input
+and v0.10.0 adds hardening/fuzzing and the manual lab benchmark harness:
 
 - **Authorization and scope:** `mode = "network"` requires
   `[authorization] confirmed = true`, a non-empty `[network_scope]` (hosts/CIDRs,
@@ -198,8 +198,12 @@ Implementation order:
    global `max_attempts` cap, bounded deduplication, stop-on-first-success /
    `--continue-after-found`, ephemeral `--show-credentials`, redacted
    history/reports/events and loopback/unit/engine tests.
-6. **6F - Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs
-   Hydra, threat-model review and explicit release activation.
+6. **6F - Hardening and benchmark** (delivered as local harness in v0.10.0):
+   `credential_pairs` fuzz target, core pair-parser extraction, `cargo deny`,
+   local credential/loopback/threat-model review and `lab/scripts/benchmark.py`
+   for manual Ophydra-vs-Hydra runs. External Docker Compose smoke, streaming
+   live end-to-end and Hydra benchmark execution require Docker/Hydra and are
+   tracked in repository issues (not falsely claimed as locally run).
 
 Each phase requires ADRs for decisions with long-term impact and a threat
 model update before widening the security boundary.

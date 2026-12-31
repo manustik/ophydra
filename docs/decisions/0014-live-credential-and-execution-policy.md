@@ -1,6 +1,6 @@
 # ADR 0014: Live credential, pacing and laboratory policy
 
-- **Status:** Accepted decision package for Phase 6 - Phase 6C foundation (runtime, pacing, breaker, gates) delivered in v0.7.0; Phase 6D (TLS, HTTP/SSH adapters, single-credential runtime input) delivered in v0.8.0; Phase 6E (lazy streaming credential sources, bounded deduplication, stop/continue and ephemeral `--show-credentials`) delivered in v0.9.0
+- **Status:** Accepted decision package for Phase 6 - Phase 6C foundation (runtime, pacing, breaker, gates) delivered in v0.7.0; Phase 6D (TLS, HTTP/SSH adapters, single-credential runtime input) delivered in v0.8.0; Phase 6E (lazy streaming credential sources, bounded deduplication, stop/continue and ephemeral `--show-credentials`) delivered in v0.9.0; Phase 6F local hardening/fuzz/benchmark harness delivered in v0.10.0, with external Docker/Hydra validation tracked in issues
 - **Date:** 2026-12-31
 - **Phase:** 6 (Live auditing)
 
@@ -156,15 +156,19 @@ Follow ADR 0010:
    per-target cursors, global `max_attempts` cap, bounded deduplication,
    stop-on-first-success/`--continue-after-found`, redacted output/history and
    ephemeral `--show-credentials`.
-6. **6F — Hardening and benchmark:** lockout tests, fuzzing, `cargo deny`,
-   lab benchmark vs Hydra, threat-model review and release activation.
+6. **6F - Hardening and benchmark** (local harness delivered in v0.10.0):
+   `credential_pairs` fuzz target, `cargo deny`, threat-model review and
+   `lab/scripts/benchmark.py` manual Ophydra-vs-Hydra harness. External Docker
+   Compose validation and Hydra benchmark runs are tracked in repository
+   issues because the maintainer environment has no Docker/Hydra.
 
 ## Consequences
 
 - The project is no longer strictly "simulation-only" as a design goal;
   simulation remains the default and live mode is opt-in under the explicit
-  gates in 6C/6D/6E. Phase 6F hardening/benchmarks and further adapters remain
-  pending.
+  gates in 6C/6D/6E. Phase 6F adds local hardening/fuzzing and the manual
+  benchmark harness; external Docker/Hydra validation and further adapters
+  remain pending/tracked in issues.
 - Live mode is opt-in at runtime and requires explicit authorization, scope and
   credentials; it cannot be triggered by the local API or by default.
 - Credential handling, pacing, persistence and benchmark practices are fixed
