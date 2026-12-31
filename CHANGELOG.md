@@ -57,8 +57,9 @@ single-credential CLI execution.
 - `ophydra-cli` now depends on `ophydra-net` (`publish = false` until the
   eighth crate's first publication; release/crates.io publication requires a
   temporary first-publish token per ADR 0014).
-- `ophydra-net` adds `rustls`, `tokio-rustls`, `webpki-roots`,
-  `rustls-pemfile`, `russh`, `async-trait` and `serde` dependencies; `deny.toml`
+- `ophydra-net` adds `rustls`, `tokio-rustls`, `webpki-roots`, `russh`,
+  `async-trait` and `serde` dependencies (PEM CA parsing uses
+  `rustls-pki-types`, avoiding the unmaintained `rustls-pemfile`); `deny.toml`
   allows the reviewed `CDLA-Permissive-2.0` license for `webpki-roots`.
 - Updated `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`,
   `SECURITY.md`, `CONTRIBUTING.md`, `README.md`, `docs/decisions/0010`,

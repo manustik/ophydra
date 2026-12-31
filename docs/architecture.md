@@ -514,7 +514,7 @@ runner after publication when capacity permits. See ADR 0008 and
 | `clap_complete`, `clap_mangen` | cli | Shell completions and man page generation. |
 | `axum` (`http1`, `json`, `query`, `tokio`) | cli | Loopback-only read-only local HTTP server for dashboard/API/metrics (ADR 0013). |
 | `tower` (`util`, dev only) | cli tests | In-process `Router::oneshot` HTTP tests. |
-| `rustls` (`ring`, `tls12`), `tokio-rustls`, `webpki-roots`, `rustls-pemfile` | net | Verified TLS transport with pinned roots and optional `ca_file` (ADR 0011). |
+| `rustls` (`ring`, `tls12`), `tokio-rustls`, `webpki-roots` | net | Verified TLS transport with pinned roots, PEM CA loading via `rustls-pki-types` and optional `ca_file` (ADR 0011). |
 | `russh` (`ring` crypto features) | net | Pure-Rust SSH password authentication and host-key verification. |
 | `rcgen` (dev), `rand` (dev), `tempfile` (dev) | net tests | Local test CA/cert generation, deterministic/test SSH key generation, temp CA file. |
 | `toml` | cli (and core tests) | TOML configuration parsing and demo snapshot serialization. |

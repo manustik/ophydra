@@ -14,7 +14,6 @@ publish = false
 async-trait.workspace = true
 ophydra-core.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring", "logging"] }
-rustls-pemfile = "2.2"
 russh = { version = "0.67", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "hash-sha1"] }
 serde.workspace = true
 thiserror.workspace = true

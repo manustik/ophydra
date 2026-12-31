@@ -1,14 +1,13 @@
 //! TLS connector using `rustls` with verification always enabled (ADR 0011).
 
-use std::fs::File;
-use std::io::BufReader;
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ophydra_core::scope::{NetworkScope, NetworkTarget, NetworkTransport};
-use rustls::pki_types::ServerName;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -20,26 +19,27 @@ fn root_store(ca_file: Option<&Path>) -> Result<RootCertStore, NetworkRuntimeErr
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     if let Some(path) = ca_file {
-        let file = File::open(path).map_err(|error| NetworkRuntimeError::InvalidCaFile {
-            detail: format!("cannot open CA file: {error}"),
+        let iter = CertificateDer::pem_file_iter(path).map_err(|error| {
+            NetworkRuntimeError::InvalidCaFile {
+                detail: format!("cannot open CA file: {error}"),
+            }
         })?;
-        let mut reader = BufReader::new(file);
-        let certs: Vec<_> = rustls_pemfile::certs(&mut reader)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| NetworkRuntimeError::InvalidCaFile {
+        let mut certs = 0usize;
+        for item in iter {
+            let cert = item.map_err(|error| NetworkRuntimeError::InvalidCaFile {
                 detail: format!("cannot parse CA file: {error}"),
             })?;
-        if certs.is_empty() {
-            return Err(NetworkRuntimeError::InvalidCaFile {
-                detail: "CA file contains no PEM certificates".to_owned(),
-            });
-        }
-        for cert in certs {
+            certs += 1;
             roots
                 .add(cert)
                 .map_err(|error| NetworkRuntimeError::InvalidCaFile {
                     detail: format!("invalid CA certificate: {error}"),
                 })?;
+        }
+        if certs == 0 {
+            return Err(NetworkRuntimeError::InvalidCaFile {
+                detail: "CA file contains no PEM certificates".to_owned(),
+            });
         }
     }
     Ok(roots)
