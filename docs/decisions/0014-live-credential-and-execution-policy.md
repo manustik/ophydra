@@ -98,12 +98,11 @@ Follow ADR 0010:
   and statically registered built-in adapters. `ophydra-core` remains pure
   domain/policy, `ophydra-engine` orchestration, and `ophydra-cli` composes the
   registry.
-- `ophydra-net` is intended to become the eighth published crate when live mode
-  ships. The first crates.io publication requires a temporary token configured
-  in the maintainer's sensitive-data process, registered in
-  `DATOS_SENSIBLES.md` (location/type only, never the value) and revoked/
-  deleted after the first publication. Trusted Publishing resumes for
-  subsequent releases.
+- `ophydra-net` is the eighth publishable crate. The first crates.io
+  publication requires a temporary token configured in the maintainer's
+  sensitive-data process, registered in `DATOS_SENSIBLES.md` (location/type
+  only, never the value) and revoked/deleted after the first publication.
+  Trusted Publishing resumes for subsequent releases.
 - TLS uses `rustls` per ADR 0011. SSH uses a pure-Rust client crate (evaluating
   `russh` or an equivalent reviewed crate), not FFI/libssh2, subject to
   `cargo deny`, MSRV 1.89 and dependency review. No dynamic plugins or
