@@ -8,8 +8,10 @@ default `ophydra` CLI links only the built-in simulator. Stages 2–3 of ADR 001
 maintainer approval.
 
 Live protocol adapters (any adapter that performs network access or touches
-real services) are **not** permitted by this guide. They require the ADR 0010
-security and authorization review gate and an accepted adapter-specific ADR.
+real services) are **not** permitted by this guide. ADR 0010/0011/0014 are
+accepted as the Phase 6 design, but live implementation is pending and each
+live adapter still requires its own review under ADR 0010 and the `ophydra-net`
+crate boundary. Current releases remain simulation-only.
 
 A complete compiling example lives in
 [`examples/custom-adapter/`](../examples/custom-adapter) (workspace member,
@@ -42,9 +44,10 @@ Requirements:
 - Adapter interface version: `ophydra_conformance::ADAPTER_INTERFACE_VERSION`
   (currently `2`). The engine refuses adapters with an unsupported version.
 - Rust edition 2024 and current MSRV (see `Cargo.toml` of Ophydra).
-- Keep the adapter **simulated and in-process** (`simulated = true`,
-  `network_access = false`, `transport = in_process`) until a live adapter is
-  explicitly approved under ADR 0010.
+- Keep external adapters covered by this guide **simulated and in-process**
+  (`simulated = true`, `network_access = false`, `transport = in_process`).
+  Live adapters are built-in static adapters in `ophydra-net` after their
+  adapter-specific review under ADR 0010/0011/0014.
 
 ## 2. Implement the contract
 
@@ -222,5 +225,8 @@ out-of-process plugins are explicitly out of scope for Stage 1.
   `cargo clippy -- -D warnings`, `cargo test`, the conformance suite, and a
   security review of option parsing, error messages and redaction.
 - **Live adapters:** stop. Network access, TLS, credentials or real-service
-  interaction require ADR 0010 approval, the ADR 0011 TLS design when
-  applicable, an updated threat model and an accepted adapter-specific ADR.
+  interaction are governed by the accepted Phase 6 design (ADR 0010
+  authorization/scope gate, ADR 0011 `rustls`, ADR 0014 credentials/pacing/lab),
+  are implemented only in the static `ophydra-net` crate and still require an
+  accepted adapter-specific review, updated threat model and loopback/lab tests
+  before activation. External adapter crates remain simulated-only.

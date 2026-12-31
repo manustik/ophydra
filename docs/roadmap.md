@@ -61,23 +61,29 @@ external targets, persistence, API, dashboard, plugin loading.
   (`ophydra-core::scope`: `HostPattern`, `IpCidr`, `PortRange`,
   `NetworkTransport`, `NetworkGrant`, default-deny `NetworkScope` attached to
   `ScopePolicy`); no network code consumes it.
-- Define/complete the security and authorization review process that any live
-  adapter must pass before implementation — ADR 0010 proposed; **gate closed**.
-- Design a TLS abstraction only when a concrete reviewed adapter requires it —
-  ADR 0011 proposed, not implemented.
+- ~~Define/complete the security and authorization review process that any
+  live adapter must pass before implementation.~~ Delivered in the Phase 6
+  decision package (2026-12-31): ADR 0010 accepted (design; implementation
+  pending).
+- ~~Design a TLS abstraction only when a concrete reviewed adapter requires
+  it.~~ Delivered in the Phase 6 decision package: ADR 0011 accepted (`rustls`
+  design; implementation pending).
 - Publishing follow-ups: reviewed crates.io Trusted Publishing process and
   optional native packages (`.deb`, `.rpm`) built from the same static binary
   (no registry tokens in CI without approval).
 
-**Status after v0.4.0:**
+**Status after Phase 6 decision package (2026-12-31):**
 
 - ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
-  only; no live adapter, network or TLS code).
-- ADR 0010: Proposed; network scope data model is inert, live gate closed.
-- ADR 0011: Proposed; rustls abstraction deferred until an approved adapter.
-- ADR 0012: Proposed; no plugin loading active.
-- Live adapters remain blocked behind ADR 0010 approval and the project brief's
-  safety boundaries.
+  only).
+- ADR 0010: **Accepted as live authorization/scope gate design**; Phase 6
+  implementation pending; current releases remain simulation-only.
+- ADR 0011: **Accepted as `rustls` design**; Phase 6 implementation pending.
+- ADR 0014: **Accepted as credential, pacing and laboratory policy**; Phase 6
+  implementation pending.
+- ADR 0012 Stages 2–3: Proposed; no dynamic plugin loading active.
+- Current release binaries still contain no live adapters, outbound network/TLS
+  code or real credential handling.
 
 ## Phase 3 — Persistence and reporting (v0.3.0, delivered)
 
@@ -133,6 +139,52 @@ usage feedback.
     multi-user isolation).
   - OpenTelemetry integration and additional metrics.
   - Containerized test environments.
+
+## Phase 6 — Live auditing (design accepted, implementation pending)
+
+Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); **no live code in
+current releases**:
+
+- **Authorization and scope:** `mode = "network"` requires
+  `[authorization] confirmed = true`, a non-empty `[network_scope]` (hosts/CIDRs,
+  ports, transports) and CLI `--authorized`; engine revalidates scope before
+  every attempt.
+- **Credentials:** user-supplied single credentials, local username/password
+  files or pair files, password via file/stdin (not argv by default), lazy
+  streaming product with bounded memory, optional deduplication, stop on first
+  success. No bundled lists/downloads or `nsr`-style transforms in the MVP.
+- **Pacing and safety:** `max_concurrency` default 4 (`1..=64`),
+  `min_interval_ms` default 1000 (`0..=60000`, warning below 100), one attempt
+  per target by default, mandatory `max_attempts`, per-target lockout/rate-limit
+  circuit breaker, immediate cancellation; no stealth/evasion/proxies.
+- **TLS/runtime:** new static `ophydra-net` crate (eighth published crate when
+  live ships; first publication with temporary token registered/deleted),
+  `rustls` with verification always on and optional `ca_file`, pure-Rust SSH, no
+  dynamic plugins. `ophydra-core`/`engine` stay free of TLS/network deps.
+- **Persistence/API:** live runs save redacted snapshots/findings only, no
+  credential/path storage; live replay disabled in MVP; `--show-credentials`
+  explicit ephemeral output; local API remains read-only/no execution.
+- **Protocol waves:** wave 1 `http` (Basic/Form GET/POST over HTTP/HTTPS) and
+  `ssh`; wave 2 `ftp`, `smb`, `rdp` and database protocols.
+- **Laboratory:** own `lab/` Docker Compose with standard images, synthetic
+  credentials, loopback/isolated network and optional official
+  `vanhauser/hydra` container for manual benchmarks; no AGPL/GPL code copied;
+  CI uses loopback mocks only.
+
+Implementation order:
+
+1. **6A — Decisions/documentation** (this package: ADR 0010/0011/0014,
+   threat model, docs).
+2. **6B — Local lab:** Compose services for HTTP/SSH, synthetic credentials and
+   optional Hydra client.
+3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
+   enforcement, budgets/pacing/circuit breaker.
+4. **6D — Wave 1 adapters:** HTTP (Basic/Form GET/POST) and SSH with
+   conformance, classification tests and lockout/cancellation tests.
+5. **6E — Credential engine and CLI:** streaming sources, `--authorized`,
+   redaction, `--show-credentials`, history behavior.
+6. **6F — Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs
+   Hydra, threat-model review and explicit release activation.
 
 Each phase requires ADRs for decisions with long-term impact and a threat
 model update before widening the security boundary.

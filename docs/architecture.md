@@ -217,7 +217,7 @@ schema-checked, semantically compiled, authorized by the policy it contains
 and validated against the registered adapter before execution. Reports are
 rendered from the stored `AuditResult` without re-executing anything.
 
-### Phase 2 and Phase 4 status
+### Phase 2, Phase 4 and Phase 6 status
 
 - **ADR 0009 (adapter contract v2/capability metadata): accepted and
   implemented in v0.4.0.** `AdapterMetadata` carries `interface_version` and
@@ -228,9 +228,9 @@ rendered from the stored `AuditResult` without re-executing anything.
   conformance suite enforces the metadata invariants. Lifecycle hooks remain
   unchanged (stateless `validate_config` + one `check` per attempt).
 - **Inert policy v2 network scope:** `ophydra-core::scope` implements validated
-  host/port/transport grants and default-deny authorization for future policy
-  work. `ScopePolicy` defaults to `NetworkScope::deny_all()` and can attach an
-  explicit scope with `with_network_scope`. No network code consumes it.
+  host/port/transport grants and default-deny authorization for policy v2.
+  `ScopePolicy` defaults to `NetworkScope::deny_all()` and can attach an
+  explicit scope with `with_network_scope`. No network code consumes it yet.
 - **ADR 0012 Stage 1 (static external adapters): accepted and implemented in
   v0.5.0.** `docs/adapters.md` documents the author workflow; the published
   `ophydra-conformance` crate is the author kit; `examples/custom-adapter` is a
@@ -238,15 +238,50 @@ rendered from the stored `AuditResult` without re-executing anything.
   contract, pass conformance and register statically through
   `ophydra_engine::AdapterRegistry` without changing core or engine. The default
   `ophydra` CLI still links only the built-in simulator.
-- **ADR 0013 (local operational API): accepted and implemented in v0.6.0.**
-  Loopback-only, read-only HTTP dashboard/API/metrics in `ophydra-cli`; no
-  remote access, TLS, write endpoints or audit execution over HTTP.
-- **Still Proposed, not implemented or active:** ADR 0010 (live adapter
-  security/authorization gate; scope policy v2 is a data model only), ADR 0011
-  (rustls TLS abstraction deferred until a reviewed adapter needs it), and ADR
-  0012 Stages 2–3 (manifest-based plugin discovery, signing, out-of-process
-  plugins, optional WASM; dynamic library loading rejected). There are no live
-  adapters, outbound network/TLS code or plugin loading in the build.
+- **ADR 0013 (local operational API): accepted and implemented in v0.6.0,
+  extended in v0.6.1.** Loopback-only, read-only HTTP dashboard/API/metrics in
+  `ophydra-cli`; no remote access, TLS, write endpoints or audit execution over
+  HTTP.
+- **ADR 0010/0011/0014 (Phase 6 live mode): accepted as design on 2026-12-31;
+  implementation pending.** No live adapter, outbound network/TLS code,
+  credential handling or `ophydra-net` crate is in the build yet.
+- **Still Proposed, not implemented or active:** ADR 0012 Stages 2–3
+  (manifest-based plugin discovery, signing, out-of-process plugins, optional
+  WASM; dynamic library loading rejected).
+
+#### Planned Phase 6 live architecture (not yet implemented)
+
+- **New static crate `ophydra-net`** will hold the network runtime and built-in
+  live adapters, registered statically in `ophydra-cli`; it will become the
+  eighth published crate when live mode ships (first publication with a
+  temporary maintainer token registered/deleted). `ophydra-core` stays free of
+  Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
+  deadlines, cancellation and panic isolation. No dynamic plugins.
+- **Execution gates:** `ExecutionMode::Network` (`mode = "network"`) requires
+  `[authorization] confirmed = true`, a non-empty `[network_scope]` and CLI
+  `--authorized`; `config validate`/dry-run never connects; the engine
+  revalidates scope (including resolved addresses) before every attempt.
+- **Pacing:** global `max_concurrency` default 4 (`1..=64`), per-target
+  `min_interval_ms` default 1000 (`0..=60000`, warning below 100), one attempt
+  per target by default, mandatory `max_attempts`, per-target lockout/rate-limit
+  circuit breaker, immediate cancellation; no stealth/evasion/proxies.
+- **Credentials:** user-supplied single credentials, local user/password files
+  or pair files (password via file/stdin, not argv by default), lazy bounded
+  streaming product, optional deduplication, stop on first success; no bundled
+  lists/downloads/`nsr` transforms. Secrets never persist; config snapshots and
+  findings are redacted, live replay is disabled in the MVP and
+  `--show-credentials` is explicit ephemeral output.
+- **TLS/SSH:** `rustls` with verification always enabled, pinned
+  `webpki-roots`, optional per-target `ca_file`, no insecure verifier; pure-Rust
+  SSH client (evaluated under dependency review, no FFI/unsafe).
+- **Protocol waves:** wave 1 `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh`;
+  wave 2 `ftp`, `smb`, `rdp`, database protocols. Each adapter requires its own
+  review, live metadata, classification tests, conformance and loopback/lab
+  tests before activation.
+- **Lab:** repository `lab/` Compose using standard images and synthetic
+  credentials on loopback/isolated network, optional official
+  `vanhauser/hydra` container for manual benchmarks; no Hydra (AGPL-3.0) or
+  Legba (GPL-3.0) code/config copied; CI uses loopback mocks only.
 
 Global options: `--format human|json` and `--log-level
 error|warn|info|debug|trace` (logs to stderr only). At `debug` and above, audit

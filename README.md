@@ -10,12 +10,14 @@ authentication security auditing, written in Rust. It is inspired by THC
 Hydra's modular protocol model but is an independent implementation: no Hydra
 code, comments or tests are used.
 
-> **Milestone 1 status: simulation-only.** Ophydra runs a deterministic,
+> **Current release status: simulation-only.** Ophydra runs a deterministic,
 > in-process laboratory. It makes **no outbound network connections**, performs
 > no credential guessing and attempts no real-world authentication. The
 > optional `ophydra serve` command opens a loopback-only, read-only local HTTP
-> listener for the dashboard, API and metrics. There are no password
-> dictionaries, credential lists, lockout-avoidance or stealth features.
+> listener for the dashboard, API and metrics. The Phase 6 live-mode design
+> (ADR 0010/0011/0014) is accepted but not implemented yet; bundled password
+> dictionaries/credential lists, automatic downloads, lockout-avoidance,
+> stealth and proxy rotation remain excluded.
 
 ## What works today
 
@@ -51,6 +53,11 @@ code, comments or tests are used.
   audit execution over HTTP.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
+- **Phase 6 live-mode design accepted (not yet implemented):** ADR 0010
+  (authorization/scope gate), ADR 0011 (`rustls` TLS) and ADR 0014 (user-supplied
+  streaming credentials, pacing/lockout safety, static `ophydra-net` crate and
+  local Hydra comparison lab). Current release binaries remain simulation-only
+  until the Phase 6 implementation and adapter reviews land.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
   contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
   CI jobs.
@@ -223,7 +230,7 @@ ophydra/
 │   ├── adapters.md            guide for external adapter authors (Stage 1 static integration)
 │   ├── schema/                JSON Schemas (result, validation, build, event, history, stored run)
 │   ├── research/hydra-analysis.md
-│   └── decisions/0001..0013-*.md
+│   └── decisions/0001..0014-*.md
 ├── examples/
 │   ├── lab.toml               example simulation configuration
 │   └── custom-adapter/        external simulated adapter example (publish = false)
@@ -241,11 +248,13 @@ ophydra/
 ADR 0009 (adapter contract v2 metadata) is accepted and implemented in
 v0.4.0. ADR 0012 Stage 1 (static external adapter author kit, guide and example)
 is accepted and implemented in v0.5.0. ADR 0013 (loopback-only, read-only local
-API/dashboard/metrics) is accepted and implemented in v0.6.0. The live adapter
-review gate (ADR 0010), TLS abstraction (ADR 0011) and ADR 0012 Stages 2–3
-(manifest discovery, out-of-process plugins, optional WASM) remain **Proposed**
-and are not implemented or activated; the network scope model is inert and no
-live adapter, network/TLS code or plugin loading exists.
+API/dashboard/metrics) is accepted and implemented in v0.6.0. The Phase 6 live
+mode decisions are accepted as design only: ADR 0010 (authorization/scope gate),
+ADR 0011 (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory
+policy). No live adapter, outbound network/TLS code, credential handling or
+`ophydra-net` crate is implemented yet. ADR 0012 Stages 2–3 (manifest discovery,
+out-of-process plugins, optional WASM) remain **Proposed** and inactive; dynamic
+plugin loading is rejected.
 
 ## Development
 
@@ -301,12 +310,17 @@ Apache-2.0 licensing rationale (ADR 0002).
 
 ## Safety boundaries
 
-The project deliberately excludes live protocol adapters, outbound network
-access, credential lists, dynamic plugins and remote services. The local API
-and dashboard added in v0.6.0 are loopback-only, read-only, unauthenticated and
-TLS-free by design; remote access, write endpoints or audit execution over HTTP
-require a separate security review, threat-model update and ADR. Any future
-live adapter requires the same. See [`docs/threat-model.md`](docs/threat-model.md).
+Current releases remain simulation-only. The accepted Phase 6 design allows
+explicit, authorized, rate-limited live verification with user-supplied
+credentials only under `mode = "network"` + `[authorization] confirmed = true` +
+non-empty `[network_scope]` + `--authorized`, with static adapters in
+`ophydra-net`, `rustls`, pure-Rust SSH and a loopback/isolated comparison lab.
+Bundled credential lists/dictionaries, automatic downloads, lockout evasion,
+stealth, proxy rotation, dynamic plugins and unauthenticated probing remain
+excluded. The local API/dashboard added in v0.6.0 is loopback-only, read-only,
+unauthenticated and TLS-free by design; remote access, write endpoints or audit
+execution over HTTP require a separate security review, threat-model update
+and ADR. See [`docs/threat-model.md`](docs/threat-model.md).
 
 ## License
 

@@ -1,63 +1,66 @@
-# ADR 0011: TLS abstraction design (proposal)
+# ADR 0011: TLS abstraction design
 
-- **Status:** Proposed — no TLS dependency or code is added by this ADR
-- **Date:** 2026-12-30
-- **Phase:** 2 (Protocol architecture)
+- **Status:** Accepted as the Phase 6 TLS design; implementation pending — current releases remain simulation-only
+- **Date:** 2026-12-30 (decision package closed 2026-12-31)
+- **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 
 ## Context
 
 Ophydra currently has no network, TLS or database dependency. The brief allows
-evaluating `rustls` when a concrete reviewed adapter requires transport
-security. No such adapter exists yet (ADR 0010 gate is closed), so this ADR
-records the design constraints in advance to prevent TLS choices from being
-made ad hoc inside an adapter.
+evaluating `rustls` when reviewed adapters require transport security. ADR 0010
+now accepts the design for live adapters (implementation pending), so this ADR
+fixes the TLS choices in advance and prevents TLS decisions from being made ad
+hoc inside adapters.
 
-## Proposed decision (when a reviewed adapter needs it)
+## Decision
 
 1. **Use `rustls`**, not OpenSSL or `native-tls`. It is memory-safe Rust,
    actively maintained and avoids system TLS library variance across the
    platforms in the release matrix.
 2. **Keep TLS out of `ophydra-core`, the engine and the simulator.** Place the
-   client abstraction in a dedicated feature-gated crate (for example
-   `ophydra-transport`) used only by approved live adapter crates. Default
-   workspace builds and release binaries remain unchanged until activation.
-3. **Explicit client abstraction:** a small trait surface that accepts a
-   server name, validated bytes/stream and deadlines, returning an
-   asynchronous stream owned by the attempt future. The engine continues to
-   enforce timeouts and cancellation by dropping the future (ADR 0005); TLS
-   code must be cancel-safe and must not spawn detached tasks.
+   client abstraction in the dedicated `ophydra-net` crate used by approved
+   live adapters. Default workspace builds and release binaries stay
+   simulation-only until Phase 6 activation.
+3. **Explicit cancel-safe client abstraction:** a small surface that accepts a
+   server name, validated bytes/stream and deadlines, returning an asynchronous
+   stream owned by the attempt future. The engine continues to enforce timeouts
+   and cancellation by dropping the future (ADR 0005); TLS code must be
+   cancel-safe and must not spawn detached tasks.
 4. **Safe defaults only:**
    - certificate and hostname verification always enabled;
-   - no insecure verifier, no "accept any certificate" flag in core or CLI
-     production paths; loopback tests use a test CA/certificate fixture;
-   - TLS 1.2 minimum with rustls defaults for cipher suites and ALPN;
+   - no insecure verifier and no "accept any certificate" flag in core, CLI or
+     production paths; loopback/lab tests use a trusted test CA/certificate;
+   - TLS 1.2 minimum with `rustls` defaults for cipher suites and ALPN unless a
+     reviewed adapter requires a stricter policy;
    - SNI and hostname verification derive from the validated `HostScope`
      hostname/IP, with explicit IP-address certificate handling.
-5. **Trust store choice** (decide when implementing): `webpki-roots` pinned in
-   the binary for reproducibility versus OS trust store through a reviewed
-   native certificate loader. If the OS store is used, loading failures must
-   fail closed and be testable with injected roots.
+5. **Trust store:** use `webpki-roots` pinned in `Cargo.lock` for reproducible
+   static builds (Linux musl, macOS, Windows). Allow an explicit per-target
+   `ca_file` for private CAs and local laboratory/self-signed test servers;
+   loading failures fail closed. Using an OS trust store would require a new
+   reviewed decision; it is not part of the MVP.
 6. **Supply-chain review:** pin `rustls`, `rustls-webpki`, root store and
-   crypto-provider crates in `Cargo.lock`; run `cargo deny check`; record the
-   chosen crypto provider and update the threat model. No `unsafe` in our
-   wrapper code.
+   crypto-provider crates in `Cargo.lock`; run `cargo deny check`; keep MSRV
+   1.89 compatibility; record the chosen crypto provider and update the threat
+   model. No `unsafe` in our wrapper code.
 7. **Testing:** local loopback TLS server fixtures with generated test
    certificates (test-only dev dependency), negative tests for expired,
-   wrong-hostname and untrusted certificates, and fuzzing for parsers only if
-   Ophydra adds its own parsing (rustls handles record parsing internally).
+   wrong-hostname, wrong-CA and untrusted certificates, plus cancellation/
+   timeout tests. No real external targets in CI.
 
-## Explicitly rejected for now
+## Explicitly rejected
 
-- Native-tls/OpenSSL for portability and supply-chain reasons.
+- `native-tls`/OpenSSL for portability and supply-chain reasons.
 - TLS termination or proxy features inside the CLI.
 - Disabling verification for "lab" convenience; lab tests use a trusted test
-  CA instead.
+  CA via `ca_file` instead.
+- OS trust-store loading in the MVP (requires a separate reviewed decision).
 
 ## Consequences
 
-- TLS remains absent from the default dependency tree and binaries until an
-  approved adapter justifies it.
-- When needed, the abstraction isolates crypto-sensitive code from protocol
-  logic and keeps cancellation/timeout guarantees in the engine.
-- Selecting the trust store and crypto provider remains an open decision for
-  the implementation ADR that activates TLS.
+- TLS is not part of the default dependency tree or current release binaries
+  until Phase 6 implements live adapters.
+- The abstraction isolates crypto-sensitive code from protocol logic and keeps
+  cancellation/timeout guarantees in the engine.
+- Trust store and crypto provider choices are fixed for the MVP: pinned
+  `webpki-roots` plus optional `ca_file`, verification always enabled.

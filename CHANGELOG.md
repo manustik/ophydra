@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Phase 6 live-mode decisions accepted (design only; no code yet):**
+  - ADR 0010: live authorization/scope gate — `mode = "network"` requires
+    `[authorization] confirmed = true`, non-empty `[network_scope]` and CLI
+    `--authorized`; engine revalidates scope (including resolved addresses)
+    per attempt; static adapters only.
+  - ADR 0011: `rustls` TLS design in `ophydra-net`, verification always on,
+    pinned `webpki-roots`, optional per-target `ca_file`, no insecure verifier;
+    pure-Rust SSH evaluated under dependency review.
+  - ADR 0014: credential, pacing and laboratory policy — user-supplied
+    streaming credentials (single/local files/pair file, password via
+    file/stdin not argv by default, no bundled lists/downloads/`nsr`), pacing
+    (`max_concurrency` default 4 range 1–64, `min_interval_ms` default 1000
+    range 0–60000 with warning below 100, per-target serialization, mandatory
+    `max_attempts`, lockout circuit breaker), redacted live history/no live
+    replay, new `ophydra-net` eighth crate (first publish via temporary token),
+    wave 1 HTTP Basic/Form + SSH, wave 2 FTP/SMB/RDP/DBs, own `lab/` Compose
+    with optional official Hydra container and no AGPL/GPL code copies.
+  - Updated threat model, `SECURITY.md`, `CONTRIBUTING.md`, `docs/adapters.md`,
+    architecture, README and roadmap. Current releases remain simulation-only;
+    no live adapter, outbound network/TLS code, credential handling or
+    `ophydra-net` crate is implemented yet.
+
 ## [0.6.1] - 2026-12-31
 
 Local read-only API usability release (no new write endpoints, dependencies or

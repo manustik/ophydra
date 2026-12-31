@@ -25,8 +25,9 @@ Use GitHub's private vulnerability reporting:
    - impact and realistic attack scenario;
    - any suggested fix or mitigation.
 
-Do not include real credentials, tokens or personal data in reports. Ophydra
-milestone 1 is simulation-only; use synthetic examples and fixture values.
+Do not include real credentials, tokens or personal data in reports. Current
+releases are simulation-only; use synthetic examples and fixture values. Do not
+include real target credentials or secrets in a report; use redacted examples.
 
 Please give us reasonable time to investigate and release a fix before public
 disclosure. We aim to acknowledge reports within a few working days and agree on
@@ -35,8 +36,11 @@ and release notes unless you prefer to stay anonymous.
 
 ## Scope
 
-Milestone 1 is a deterministic, in-process simulation tool. It performs no
-network access and handles no real credentials. In scope:
+Current releases are deterministic, in-process simulation tools. They perform
+no outbound network access and handle no real credentials. The Phase 6 live
+mode design (ADR 0010/0011/0014) is accepted but not implemented yet; once live
+mode ships, scope/credential/pacing findings are in scope as described below.
+In scope:
 
 - bypassing `ScopePolicy` authorization (allowlist/default-deny) or execution
   budgets;
@@ -58,12 +62,20 @@ network access and handles no real credentials. In scope:
   API HTML reports, unexpected write/execution capability, or disclosure of
   internal details through API errors;
 - vulnerabilities in repository automation, CI workflows, dependency handling or
-  published package contents.
+  published package contents;
+- **Phase 6 live mode (when implemented):** bypassing `mode = "network"`
+  authorization/scope gates or `--authorized`, out-of-scope/DNS-rebinding
+  network connections, credential leakage via argv/files/logs/events/reports/
+  history/API, insecure TLS or hostname verification, pacing/lockout-circuit
+  bypass, unsafe credential-file handling, or local lab/Hydra comparison
+  scripts contacting external targets.
 
 Out of scope:
 
-- live network auditing, credential lists or live authentication attempts (not
-  implemented in this milestone);
+- live network auditing against public/third-party targets without
+  authorization; bundled credential lists, stealth, lockout evasion, proxy
+  rotation or unauthenticated probing are not features and are not implemented
+  (Phase 6 live mode is opt-in with user-supplied credentials only);
 - issues that require modifying the binary or configuration outside documented
   contracts;
 - third-party services, GitHub itself, or upstream dependencies (report those to
@@ -153,9 +165,13 @@ Out of scope:
   dashboard/API/metrics command (`ophydra serve`) with Host-header validation,
   restrictive CSP/security headers, no CORS and no write/execution endpoints;
   it makes no outbound connections and has no TLS or authentication because it
-  is not reachable off-host. The remaining Phase 2/4 proposals (ADR 0010 live
-  gate, ADR 0011 TLS, ADR 0012 Stages 2–3 plugins) are design documents only
-  and do not enable live adapters, network/TLS code or plugin loading.
+  is not reachable off-host. ADR 0010 (live authorization/scope gate), ADR 0011
+  (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory policy) are
+  accepted as the Phase 6 design, but no live adapters, outbound network/TLS
+  code, credential handling or lab containers have landed yet; current release
+  binaries remain simulation-only. ADR 0012 Stages 2–3 plugins remain Proposed
+  and inactive. Live activation requires each adapter's review, loopback-only
+  tests, `cargo-deny`, MSRV and updated threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.
 - The release workflow (`.github/workflows/release.yml`) runs from a protected
