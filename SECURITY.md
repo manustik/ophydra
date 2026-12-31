@@ -141,7 +141,7 @@ Out of scope:
   file list and labels through the API with read-only permissions (plus
   `checks: write` only to publish its own `security-guard` check run on the PR
   head commit). It fails if the PR touches `.github/**`, `crates/**`,
-  `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `Cargo.toml`,
+  `fuzz/**`, `scripts/**`, `packaging/**`, `examples/**`, `lab/**`, `Cargo.toml`,
   `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `rustfmt.toml`,
   `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `.gitattributes`, `.gitignore`,
   `docs/json-output.md`, `docs/schema/**`, `docs/releasing.md`,
@@ -167,8 +167,9 @@ Out of scope:
   it makes no outbound connections and has no TLS or authentication because it
   is not reachable off-host. ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory policy) are
-  accepted as the Phase 6 design, but no live adapters, outbound network/TLS
-  code, credential handling or lab containers have landed yet; current release
+  accepted as the Phase 6 design; the Phase 6B local lab (`lab/`, synthetic
+  loopback-only Compose services) is delivered, but no live adapters, outbound
+  network/TLS code or real credential handling have landed yet; current release
   binaries remain simulation-only. ADR 0012 Stages 2–3 plugins remain Proposed
   and inactive. Live activation requires each adapter's review, loopback-only
   tests, `cargo-deny`, MSRV and updated threat-model checks.

@@ -58,6 +58,10 @@ code, comments or tests are used.
   streaming credentials, pacing/lockout safety, static `ophydra-net` crate and
   local Hydra comparison lab). Current release binaries remain simulation-only
   until the Phase 6 implementation and adapter reviews land.
+- **Phase 6B local test lab (`lab/`):** Docker Compose services for HTTP Basic,
+  HTTP form (GET/POST) and SSH with synthetic credentials, loopback-only host
+  ports, a smoke script and an optional official `vanhauser/hydra` container for
+  manual comparison; no live Ophydra adapter code yet.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
   contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
   CI jobs.
@@ -234,6 +238,7 @@ ophydra/
 ├── examples/
 │   ├── lab.toml               example simulation configuration
 │   └── custom-adapter/        external simulated adapter example (publish = false)
+├── lab/                       local loopback-only Docker Compose test lab (Phase 6B)
 ├── fuzz/                      cargo-fuzz targets (parse_config, sanitize_text, identifiers)
 └── crates/
     ├── ophydra-core/          domain, policy, config, redaction, events, adapter trait, benches
@@ -274,6 +279,9 @@ cargo +nightly fuzz run parse_config -- -runs=1000
 The canonical CI toolchain is Rust `1.100.1`; the `msrv` job also tests the
 declared `rust-version = "1.89"` on Rust 1.89.0. See [`fuzz/README.md`](fuzz/README.md)
 for the fuzz targets and invariants.
+
+For local live-adapter development, see [`lab/README.md`](lab/README.md)
+(requires Docker Compose; synthetic fixtures and loopback ports only).
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
 and [`SECURITY.md`](SECURITY.md); notable changes are tracked in

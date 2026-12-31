@@ -1,0 +1,2 @@
+labuser:labpass
+labadmin:labsecret

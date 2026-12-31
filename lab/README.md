@@ -1,0 +1,122 @@
+# Ophydra local test lab (Phase 6B)
+
+A small **local-only** Docker Compose lab for testing Ophydra live adapters
+and comparing them with THC Hydra. It uses synthetic accounts and services and
+binds published ports to `127.0.0.1` only.
+
+> **Authorized testing only.** Use this lab on your own machine/isolated
+> network. Never point Hydra, Ophydra or the lab services at external targets.
+> All credentials here are synthetic fixtures, not real secrets.
+
+## Requirements
+
+- Docker Engine with Docker Compose v2 (`docker compose`).
+- Python 3.10+ for the optional host-side smoke test.
+
+No Docker is required for Ophydra's normal CI/tests; this lab is for
+local/manual verification and benchmarks.
+
+## Services and synthetic credentials
+
+| Service | Host endpoint | Details |
+|---|---|---|
+| `http` | `http://127.0.0.1:8080` | `/health` returns `ok`; `/basic` uses HTTP Basic auth; `/login` accepts `username` + `password` via GET query or POST form (`application/x-www-form-urlencoded`). Failure body contains `Login failed`; success body contains `Login succeeded`. |
+| `ssh` | `ssh://127.0.0.1:2222` | OpenSSH password authentication only (`PermitRootLogin no`, `PubkeyAuthentication no`, `MaxAuthTries 3`). |
+| `hydra` (optional profile) | Compose network only | Official `vanhauser/hydra:latest` image. Not published on host ports. Invoked only as an external benchmark client. |
+
+Synthetic lab accounts (in `lab/fixtures/` and the container images):
+
+| Username | Password |
+|---|---|
+| `labuser` | `labpass` |
+| `labadmin` | `labsecret` |
+
+Fixtures:
+
+- `fixtures/users.txt`: `labuser`, `labadmin`
+- `fixtures/passwords.txt`: a few wrong synthetic values plus `labpass`,
+  `labsecret`
+- `fixtures/pairs.txt`: `labuser:labpass`, `labadmin:labsecret`
+
+These are tiny synthetic fixtures, not a dictionary or credential list.
+
+## Usage
+
+Start the targets:
+
+```bash
+docker compose -f lab/compose.yaml up -d --build
+```
+
+Run the smoke test (HTTP endpoints + SSH banner; it does not perform SSH auth):
+
+```bash
+python lab/scripts/smoke.py
+```
+
+Optional: stop everything and remove the local lab images:
+
+```bash
+docker compose -f lab/compose.yaml down --rmi local
+```
+
+### HTTP checks
+
+```bash
+curl -s http://127.0.0.1:8080/health
+curl -s -u labuser:labpass http://127.0.0.1:8080/basic
+curl -s -u labuser:wrong http://127.0.0.1:8080/basic
+curl -s -X POST http://127.0.0.1:8080/login \
+  -d 'username=labuser&password=labpass'
+```
+
+### THC Hydra comparison commands
+
+Run Hydra from the official container inside the Compose network (service
+names `http` and `ssh`, internal ports `8080` and `22`):
+
+```bash
+# HTTP Basic
+docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
+  -l labuser -P /fixtures/passwords.txt -s 8080 http http-get /basic
+
+# HTTP Form POST
+docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
+  -l labuser -P /fixtures/passwords.txt -s 8080 http http-post-form \
+  "/login:username=^USER^&password=^PASS^:F=Login failed"
+
+# HTTP Form GET
+docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
+  -l labuser -P /fixtures/passwords.txt -s 8080 http http-get-form \
+  "/login:username=^USER^&password=^PASS^:F=Login failed"
+
+# SSH
+docker compose -f lab/compose.yaml --profile hydra run --rm hydra \
+  -l labuser -P /fixtures/passwords.txt -s 22 ssh ssh
+```
+
+If Hydra is installed on the host instead, target the loopback published
+ports:
+
+```bash
+hydra -l labuser -P lab/fixtures/passwords.txt -s 8080 127.0.0.1 http-get /basic
+hydra -l labuser -P lab/fixtures/passwords.txt -s 8080 127.0.0.1 http-post-form \
+  "/login:username=^USER^&password=^PASS^:F=Login failed"
+hydra -l labuser -P lab/fixtures/passwords.txt -s 2222 127.0.0.1 ssh
+```
+
+## Safety and licensing notes
+
+- Published ports are bound to `127.0.0.1`; do not change them to `0.0.0.0`
+  for shared or public networks.
+- The HTTP server disables request logging so GET-form credentials do not
+  land in container logs.
+- The SSH container allows only the two synthetic users, disables root and
+  public-key auth, and limits auth attempts; it is a test target, not a
+  hardened production service.
+- Ophydra does **not** copy or link Hydra (AGPL-3.0) or Legba (GPL-3.0) code
+  or fixtures. The optional Hydra service only runs the official container as a
+  separate external process for manual benchmarks; benchmarks are not a CI
+  dependency.
+- The lab contains no real credentials. Do not add real credentials or target
+  details here.

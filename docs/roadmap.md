@@ -173,10 +173,11 @@ current releases**:
 
 Implementation order:
 
-1. **6A — Decisions/documentation** (this package: ADR 0010/0011/0014,
-   threat model, docs).
-2. **6B — Local lab:** Compose services for HTTP/SSH, synthetic credentials and
-   optional Hydra client.
+1. **6A — Decisions/documentation** (delivered: ADR 0010/0011/0014, threat
+   model, docs).
+2. **6B — Local lab** (delivered): `lab/` Compose services for HTTP Basic/Form
+   (GET/POST) and SSH with synthetic credentials, loopback ports, smoke script
+   and optional Hydra client profile.
 3. **6C — Network runtime:** `ophydra-net`, `ExecutionMode::Network`, scope v2
    enforcement, budgets/pacing/circuit breaker.
 4. **6D — Wave 1 adapters:** HTTP (Basic/Form GET/POST) and SSH with

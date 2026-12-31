@@ -1,0 +1,34 @@
+name: ophydra-lab
+
+services:
+  http:
+    build:
+      context: ./http
+    image: ophydra-lab-http:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      LAB_HTTP_PORT: "8080"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+  ssh:
+    build:
+      context: ./ssh
+    image: ophydra-lab-ssh:local
+    ports:
+      - "127.0.0.1:2222:22"
+
+  hydra:
+    image: vanhauser/hydra:latest
+    profiles:
+      - hydra
+    depends_on:
+      - http
+      - ssh
+    volumes:
+      - ./fixtures:/fixtures:ro
