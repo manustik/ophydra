@@ -1,6 +1,6 @@
 # ADR 0011: TLS abstraction design
 
-- **Status:** Accepted as the Phase 6 TLS design; implementation pending — current releases remain simulation-only
+- **Status:** Accepted as the Phase 6 TLS design; `ophydra-net` crate exists from Phase 6C, but `rustls`/TLS integration is pending Phase 6D — current release binaries remain simulation-only
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 
@@ -64,3 +64,10 @@ hoc inside adapters.
   cancellation/timeout guarantees in the engine.
 - Trust store and crypto provider choices are fixed for the MVP: pinned
   `webpki-roots` plus optional `ca_file`, verification always enabled.
+
+## Implementation notes (v0.7.0 — Phase 6C)
+
+`ophydra-net` was created with the scope-checked resolver and cancel-safe TCP
+connector (`resolve_and_authorize`, `connect_tcp`) and is not linked into the
+CLI. `rustls`, trust-root loading, TLS wrapping and certificate tests remain
+for Phase 6D.

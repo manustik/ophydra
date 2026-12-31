@@ -1,10 +1,9 @@
-//! Inert network scope data model for policy v2 (ADR 0010).
+//! Network scope model for policy v2 (ADR 0010/0014).
 //!
 //! These types model explicit, default-deny network authorization grants
-//! (exact host, constrained DNS suffix, IP, CIDR, ports and transport) plus an
-//! optional minimum request interval. Live adapters are gated behind ADR 0010
-//! and no network code consumes these types yet; they provide validation,
-//! serialization and authorization tests for the future policy layer.
+//! (exact host, constrained DNS suffix, IP, CIDR, ports and transport) plus a
+//! validated minimum request interval. The policy layer, engine scheduler and
+//! `ophydra-net` runtime consume them for live network-mode enforcement.
 
 use std::fmt;
 use std::net::IpAddr;
@@ -16,6 +15,11 @@ use thiserror::Error;
 
 const MAX_HOSTNAME_LEN: usize = 253;
 const MAX_LABEL_LEN: usize = 63;
+
+/// Maximum accepted `min_interval_ms` in a network scope (ADR 0014).
+pub const MAX_MIN_INTERVAL_MS: u64 = 60_000;
+/// Default `min_interval_ms` when the field is omitted from configuration.
+pub const DEFAULT_MIN_INTERVAL_MS: u64 = 1_000;
 
 /// Error returned when a network scope value or grant is invalid.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -44,6 +48,14 @@ pub enum ScopeModelError {
     /// A grant did not declare any transports.
     #[error("network grant must declare at least one transport")]
     EmptyTransports,
+    /// The minimum interval exceeded [`MAX_MIN_INTERVAL_MS`].
+    #[error("min_interval_ms `{value}` exceeds the maximum of {maximum}")]
+    InvalidMinInterval {
+        /// Rejected interval.
+        value: u64,
+        /// Maximum allowed interval.
+        maximum: u64,
+    },
 }
 
 fn invalid_syntax(
@@ -85,6 +97,68 @@ impl NetworkTransport {
 impl fmt::Display for NetworkTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+/// Validated network endpoint declared by a live adapter for one target.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NetworkTarget {
+    host: String,
+    port: u16,
+    transport: NetworkTransport,
+}
+
+impl NetworkTarget {
+    /// Creates a validated endpoint with a canonical host, non-zero port and
+    /// transport.
+    pub fn new(
+        host: impl Into<String>,
+        port: u16,
+        transport: NetworkTransport,
+    ) -> Result<Self, ScopeModelError> {
+        if port == 0 {
+            return Err(ScopeModelError::InvalidPortRange {
+                value: port.to_string(),
+                reason: "ports must be greater than zero",
+            });
+        }
+        let raw = host.into();
+        let Some(normalized) = NormalizedHost::parse(&raw) else {
+            return Err(invalid_syntax(
+                "host",
+                raw,
+                "must be an IPv4/IPv6 literal or valid DNS hostname",
+            ));
+        };
+        Ok(Self {
+            host: normalized.to_string(),
+            port,
+            transport,
+        })
+    }
+
+    /// Canonical host (lowercase DNS or IP literal).
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// Target port.
+    #[must_use]
+    pub const fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Target transport.
+    #[must_use]
+    pub const fn transport(&self) -> NetworkTransport {
+        self.transport
+    }
+}
+
+impl fmt::Display for NetworkTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{} ({})", self.host, self.port, self.transport)
     }
 }
 
@@ -523,12 +597,16 @@ pub struct NetworkScope {
     min_interval_ms: u64,
 }
 
+const fn default_min_interval_ms() -> u64 {
+    DEFAULT_MIN_INTERVAL_MS
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawNetworkScope {
     #[serde(default)]
     grants: Vec<NetworkGrant>,
-    #[serde(default)]
+    #[serde(default = "default_min_interval_ms")]
     min_interval_ms: u64,
 }
 
@@ -547,9 +625,17 @@ impl NetworkScope {
     }
 
     /// Creates a scope from validated grants and a minimum request interval.
+    ///
+    /// `min_interval_ms` must be between `0` and [`MAX_MIN_INTERVAL_MS`].
     pub fn new(grants: Vec<NetworkGrant>, min_interval_ms: u64) -> Result<Self, ScopeModelError> {
         for grant in &grants {
             grant.validate()?;
+        }
+        if min_interval_ms > MAX_MIN_INTERVAL_MS {
+            return Err(ScopeModelError::InvalidMinInterval {
+                value: min_interval_ms,
+                maximum: MAX_MIN_INTERVAL_MS,
+            });
         }
         Ok(Self {
             grants,
@@ -600,6 +686,11 @@ impl NetworkScope {
                 transport,
             })
         }
+    }
+
+    /// Authorizes a validated [`NetworkTarget`].
+    pub fn authorize_target(&self, target: &NetworkTarget) -> Result<(), NetworkScopeViolation> {
+        self.authorize(target.host(), target.port(), target.transport())
     }
 }
 
@@ -857,9 +948,59 @@ mod tests {
         let parsed: NetworkScope = serde_json::from_str(&json).expect("deserializes");
         assert_eq!(parsed, scope);
 
+        let missing_min =
+            r#"{"grants":[{"host":"example.test","ports":["443"],"transports":["tcp"]}]}"#;
+        let defaulted: NetworkScope =
+            serde_json::from_str(missing_min).expect("defaults min_interval_ms");
+        assert_eq!(defaulted.min_interval_ms(), DEFAULT_MIN_INTERVAL_MS);
+        assert_eq!(DEFAULT_MIN_INTERVAL_MS, 1000);
+
+        let invalid_interval = r#"{"grants":[{"host":"example.test","ports":["443"],"transports":["tcp"]}],"min_interval_ms":60001}"#;
+        assert!(serde_json::from_str::<NetworkScope>(invalid_interval).is_err());
+
         let invalid_host = r#"{"grants":[{"host":"*.*.example.test","ports":["443"],"transports":["tcp"]}],"min_interval_ms":0}"#;
         assert!(serde_json::from_str::<NetworkScope>(invalid_host).is_err());
         let invalid_port = r#"{"grants":[{"host":"example.test","ports":["0"],"transports":["tcp"]}],"min_interval_ms":0}"#;
         assert!(serde_json::from_str::<NetworkScope>(invalid_port).is_err());
+    }
+
+    #[test]
+    fn min_interval_bounds_are_validated() {
+        assert!(NetworkScope::new(vec![], 0).is_ok());
+        assert!(NetworkScope::new(vec![], MAX_MIN_INTERVAL_MS).is_ok());
+        assert_eq!(
+            NetworkScope::new(vec![], MAX_MIN_INTERVAL_MS + 1),
+            Err(ScopeModelError::InvalidMinInterval {
+                value: MAX_MIN_INTERVAL_MS + 1,
+                maximum: MAX_MIN_INTERVAL_MS,
+            })
+        );
+    }
+
+    #[test]
+    fn network_targets_are_validated_and_canonicalized() {
+        let target = NetworkTarget::new("API.Example.Test.", 443, NetworkTransport::Tls)
+            .expect("valid target");
+        assert_eq!(target.host(), "api.example.test");
+        assert_eq!(target.port(), 443);
+        assert_eq!(target.transport(), NetworkTransport::Tls);
+        assert_eq!(target.to_string(), "api.example.test:443 (tls)");
+
+        let ip_target =
+            NetworkTarget::new("192.0.2.10", 22, NetworkTransport::Tcp).expect("valid ip target");
+        assert_eq!(ip_target.host(), "192.0.2.10");
+
+        assert!(NetworkTarget::new("not a host", 80, NetworkTransport::Tcp).is_err());
+        assert!(NetworkTarget::new("127.0.0.1", 0, NetworkTransport::Tcp).is_err());
+
+        let scope = NetworkScope::new(
+            vec![grant("192.0.2.0/24", &["22"], &[NetworkTransport::Tcp])],
+            0,
+        )
+        .expect("valid scope");
+        assert!(scope.authorize_target(&ip_target).is_ok());
+        let denied =
+            NetworkTarget::new("192.0.3.10", 22, NetworkTransport::Tcp).expect("valid target");
+        assert!(scope.authorize_target(&denied).is_err());
     }
 }

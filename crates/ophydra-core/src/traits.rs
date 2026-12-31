@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::errors::AdapterError;
 use crate::ids::TargetId;
 use crate::models::{AdapterMetadata, AdapterOptions, CheckOutcome, ExecutionContext};
+use crate::scope::NetworkTarget;
 
 /// Request passed to [`ProtocolAdapter::check`] for one target.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,6 +81,18 @@ pub trait ProtocolAdapter: Send + Sync {
 
     /// Validates adapter-specific options for a single target.
     fn validate_config(&self, options: &AdapterOptions) -> Result<(), AdapterError>;
+
+    /// Returns the network endpoint targeted by validated options.
+    ///
+    /// Simulated adapters and external laboratory adapters return `None`. Live
+    /// network adapters must return `Some` so the engine can enforce
+    /// `network_scope` before validation and before every attempt (ADR 0010).
+    fn network_target(
+        &self,
+        _options: &AdapterOptions,
+    ) -> Result<Option<NetworkTarget>, AdapterError> {
+        Ok(None)
+    }
 
     /// Runs a single check against a target.
     async fn check(&self, context: &ExecutionContext, request: CheckRequest) -> CheckResponse;

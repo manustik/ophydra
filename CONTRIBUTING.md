@@ -95,6 +95,10 @@ Linux and Windows builds.
   and `python lab/scripts/smoke.py`; lab ports are loopback-only and fixtures
   are synthetic. Do not add real credentials, real targets or external CI
   dependencies on Docker/Hydra.
+- Phase 6C runtime tests live in `crates/ophydra-net/tests/runtime.rs` (loopback
+  only) and `crates/ophydra-engine/tests/engine.rs` (network mode scope,
+  pacing and circuit breaker with paused Tokio time); keep new network-mode
+  tests offline/loopback and deterministic.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.

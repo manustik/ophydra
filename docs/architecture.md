@@ -99,6 +99,16 @@ Orchestration over Tokio.
   findings. Findings are finalized in target order.
 - `RunControl`: clonable cancellation handle.
 
+### `ophydra-net` (Phase 6C)
+
+Live network runtime isolated from the core and engine. It provides
+scope-checked resolution (`resolve_and_authorize`) and a cancel-safe TCP
+connector (`connect_tcp`) with overall timeout, typed sanitized errors and
+`NetworkRuntimeError::to_adapter_error` mapping. It depends only on
+`ophydra-core`, `thiserror` and Tokio `net`; TLS and live protocol adapters
+arrive in Phase 6D. The crate is currently `publish = false` and is **not
+linked into the CLI binary** (which still registers only the simulator).
+
 ### `ophydra-conformance`
 
 Adapter author kit and reusable conformance suite for `ProtocolAdapter`
@@ -249,22 +259,36 @@ rendered from the stored `AuditResult` without re-executing anything.
   (manifest-based plugin discovery, signing, out-of-process plugins, optional
   WASM; dynamic library loading rejected).
 
-#### Planned Phase 6 live architecture (not yet implemented)
+#### Phase 6 live architecture (Phase 6C delivered; 6D–6F pending)
 
-- **New static crate `ophydra-net`** will hold the network runtime and built-in
-  live adapters, registered statically in `ophydra-cli`; it will become the
-  eighth published crate when live mode ships (first publication with a
-  temporary maintainer token registered/deleted). `ophydra-core` stays free of
+- **Execution gates (6C delivered):** `ExecutionMode::Network` (`mode =
+  "network"`) is in `ophydra-core`; configuration supports top-level
+  `[authorization]` (`confirmed = true`, optional non-secret `reference`) and
+  `[network_scope]` (default `min_interval_ms = 1000`, grants validated,
+  range `0..=60000`). Compilation/`ScopePolicy` require confirmed
+  authorization, a non-empty scope and `max_concurrency <= 64`; laboratory
+  configs reject network sections. CLI `run --authorized` is required for
+  network mode; `config validate` stays network-free and reports
+  `mode_mismatch` when adapter `network_access` disagrees with the mode. Live
+  replay is disabled; `min_interval_ms < 100` triggers a stderr warning.
+- **Runtime enforcement (6C delivered):** the new `ophydra-net` crate provides
+  scope-checked resolution and cancel-safe TCP connect; `ProtocolAdapter` has a
+  default `network_target(options)` method that live adapters use to declare
+  their endpoint. The engine rejects network/lab mode mismatches, missing
+  endpoints and out-of-scope endpoints during validation, then revalidates the
+  scope immediately before every attempt.
+- **Pacing and breaker (6C delivered):** scheduler tracks per-endpoint active
+  state and `next_allowed` using `min_interval_ms` (one concurrent attempt per
+  endpoint), handles global `max_concurrency`, and opens a per-endpoint circuit
+  breaker on `ErrorCategory::RateLimited` (mapped to `skipped` plus
+  `rate_limited`), finalizing pending attempts for that endpoint without
+  launching them. No stealth/evasion/proxies.
+- **Static crate `ophydra-net`** will also hold built-in live adapters,
+  registered statically in `ophydra-cli` in Phase 6D–6E; it becomes the eighth
+  published crate when live mode ships (first publication with a temporary
+  maintainer token registered/deleted). `ophydra-core` stays free of
   Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
   deadlines, cancellation and panic isolation. No dynamic plugins.
-- **Execution gates:** `ExecutionMode::Network` (`mode = "network"`) requires
-  `[authorization] confirmed = true`, a non-empty `[network_scope]` and CLI
-  `--authorized`; `config validate`/dry-run never connects; the engine
-  revalidates scope (including resolved addresses) before every attempt.
-- **Pacing:** global `max_concurrency` default 4 (`1..=64`), per-target
-  `min_interval_ms` default 1000 (`0..=60000`, warning below 100), one attempt
-  per target by default, mandatory `max_attempts`, per-target lockout/rate-limit
-  circuit breaker, immediate cancellation; no stealth/evasion/proxies.
 - **Credentials:** user-supplied single credentials, local user/password files
   or pair files (password via file/stdin, not argv by default), lazy bounded
   streaming product, optional deduplication, stop on first success; no bundled
@@ -319,9 +343,34 @@ scenario = "accepted"
 Compilation order: TOML syntax → typed schema → semantic checks (version,
 non-empty unique targets, labels, budget invariants) → policy authorization
 (default-deny allowlist and attempt budget) → adapter registration and
-per-target options. The same loader backs `config validate` and `run`;
+per-target options (plus mode compatibility and network endpoint scope checks
+for network mode). The same loader backs `config validate` and `run`;
 `ophydra run examples/lab.toml` executes exactly the validated plan and
 policy through the engine.
+
+Network mode adds top-level sections to the same strict schema:
+
+```toml
+[policy]
+mode = "network"
+allowed_targets = ["lab-http"]
+
+[authorization]
+confirmed = true
+reference = "ENG-123" # optional, non-secret
+
+[network_scope]
+min_interval_ms = 1000 # default 1000, range 0..=60000
+
+[[network_scope.grants]]
+host = "127.0.0.1"
+ports = ["8080"]
+transports = ["tcp"]
+```
+
+Target `host`/`port` values remain adapter options validated by the adapter;
+live adapters expose them through `ProtocolAdapter::network_target` for engine
+scope enforcement.
 
 ## Error vs outcome model
 
@@ -340,14 +389,18 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - `sanitize_text` replaces control characters, masks URL userinfo and
   sensitive `key=value` / `key: value` assignments, and truncates to 512
   characters.
-- Milestone 1 never stores, loads or transmits real credentials.
+- Current releases never store, load or transmit real credentials; live mode
+  credential handling remains pending Phase 6E under ADR 0014.
 
 ## Testing layout
 
 - Unit tests inline in core, engine and lab modules.
 - Property-based tests: `crates/ophydra-core/tests/properties.rs`.
 - Engine integration tests with synthetic adapters and paused Tokio time:
-  `crates/ophydra-engine/tests/engine.rs`.
+  `crates/ophydra-engine/tests/engine.rs` (including network mode scope
+  validation, per-endpoint serialization/pacing and rate-limit circuit breaker).
+- Network runtime tests: `crates/ophydra-net/tests/runtime.rs` cover loopback
+  authorization, TCP connect, denied/unsupported transports and error mapping.
 - Simulator tests: `crates/ophydra-lab/tests/simulator.rs`.
 - Local live-mode lab (Phase 6B): `lab/` contains loopback-only Compose
   services for HTTP Basic/Form and SSH with synthetic fixtures, an optional

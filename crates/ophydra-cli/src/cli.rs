@@ -98,13 +98,16 @@ pub enum Command {
         command: ConfigCommand,
     },
 
-    /// Validate and execute a laboratory configuration through the engine.
+    /// Validate and execute a configuration through the engine.
     Run {
         /// Path to the TOML configuration file.
         file: PathBuf,
         /// Do not save this run to the history database.
         #[arg(long)]
         no_save: bool,
+        /// Confirm explicit authorization to execute a network-mode plan.
+        #[arg(long)]
+        authorized: bool,
     },
 
     /// Execute the built-in deterministic simulation and show its results.

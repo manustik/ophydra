@@ -36,8 +36,15 @@
             "duplicate_target",
             "invalid_label",
             "invalid_budget",
+            "unexpected_network_config",
+            "invalid_authorization_reference",
             "target_not_allowed",
             "attempt_budget_exceeded",
+            "authorization_required",
+            "network_scope_required",
+            "network_target_not_allowed",
+            "mode_mismatch",
+            "network_target_missing",
             "unknown_adapter",
             "adapter_options"
           ]

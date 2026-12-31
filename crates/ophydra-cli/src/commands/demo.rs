@@ -94,5 +94,7 @@ fn demo_config() -> anyhow::Result<AuditConfig> {
             run_timeout_ms: DEMO_RUN_TIMEOUT_MS,
         },
         targets,
+        authorization: None,
+        network_scope: None,
     })
 }

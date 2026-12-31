@@ -106,6 +106,41 @@ fn help_lists_commands_and_safety_boundaries() {
     let validate_text = stdout(&validate_help);
     assert!(validate_text.contains("<FILE>"));
     assert!(validate_text.contains("TOML"));
+
+    let run_help = run(&["run", "--help"]);
+    assert!(run_help.status.success());
+    let run_text = stdout(&run_help);
+    assert!(run_text.contains("--authorized"));
+    assert!(run_text.contains("--no-save"));
+}
+
+#[test]
+fn config_validate_enforces_network_mode_gates_and_adapter_capabilities() {
+    let fixture_path = fixture("network_lab_adapter.toml");
+    let fixture_text = fixture_path.to_str().expect("utf-8 path");
+    let output = run(&["--format", "json", "config", "validate", fixture_text]);
+    assert_eq!(output.status.code(), Some(1));
+    let value = json_stdout(&output);
+    assert_eq!(value["valid"], false);
+    let issues = value["issues"].as_array().expect("issues array");
+    assert!(
+        issues.iter().any(|issue| issue["code"] == "mode_mismatch"),
+        "expected mode_mismatch issue, got {issues:?}"
+    );
+
+    let lab = run(&[
+        "--db",
+        fresh_db("authorized-lab").to_str().expect("utf-8 path"),
+        "run",
+        example_config().to_str().expect("utf-8 path"),
+        "--authorized",
+        "--no-save",
+    ]);
+    assert!(
+        lab.status.success(),
+        "laboratory run accepts --authorized as a no-op: {}",
+        stderr(&lab)
+    );
 }
 
 #[test]

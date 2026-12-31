@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+Phase 6 foundation: accepted live-mode decisions, local HTTP/SSH test lab and
+network runtime/config/scope/pacing/circuit-breaker foundation. Released CLI
+binaries remain simulation-only: `ophydra-net` is not linked into the CLI and
+no live adapter, TLS code or credential engine is implemented yet.
+
 ### Added
 
 - **Phase 6B local test lab (`lab/`):** loopback-only Docker Compose services
@@ -17,14 +24,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AGPL/GPL code copies; `lab/**` added to `security-guard` sensitive paths and
   documented in README, architecture, roadmap, SECURITY, CONTRIBUTING and
   `lab/README.md`.
+- **Phase 6C network runtime foundation:**
+  - New `ophydra-net` workspace crate (`publish = false`, not linked into CLI)
+    with scope-checked resolution (`resolve_and_authorize`) and cancel-safe TCP
+    connect (`connect_tcp`) with overall timeout and sanitized adapter-error
+    mapping; loopback tests only.
+  - `ExecutionMode::Network` (`mode = "network"`); strict top-level
+    `[authorization]` (`confirmed`, optional non-secret `reference`) and
+    `[network_scope]` (grants validated; `min_interval_ms` default 1000, range
+    `0..=60000`) configuration.
+  - `ScopePolicy` network gates: confirmed authorization, non-empty network
+    scope, `max_concurrency <= 64`, network target authorization and inherited
+    `AuthorizedPlan` mode/scope; lab configs reject network sections.
+  - `ProtocolAdapter::network_target(options)` (default `None`) lets live
+    adapters declare validated endpoints; `NetworkTarget` type in
+    `ophydra-core::scope`.
+  - Engine rejects lab/network adapter capability mismatches, missing endpoints
+    and out-of-scope endpoints during validation; revalidates scope before each
+    attempt; scheduler serializes per endpoint, enforces `min_interval_ms`,
+    and opens a per-endpoint circuit breaker on `ErrorCategory::RateLimited`
+    (new `rate_limited` category mapped to `skipped`).
+  - CLI `run --authorized` required for network mode; `config validate` checks
+    mode/endpoint compatibility without networking; `min_interval_ms < 100`
+    warns on stderr; network/live run replay is rejected.
+  - Tests: core config/policy/scope network tests, engine network mode/scope/
+    pacing/breaker tests with paused time, loopback `ophydra-net` runtime
+    tests, CLI mode-mismatch and `--authorized` parsing tests; schemas updated
+    for `rate_limited` and new validation issue codes.
 
 ### Changed
 
-- **Phase 6 live-mode decisions accepted (design only; no code yet):**
+- **Phase 6 live-mode decisions accepted:**
   - ADR 0010: live authorization/scope gate — `mode = "network"` requires
     `[authorization] confirmed = true`, non-empty `[network_scope]` and CLI
-    `--authorized`; engine revalidates scope (including resolved addresses)
-    per attempt; static adapters only.
+    `--authorized`; engine revalidates scope per attempt; static adapters only.
   - ADR 0011: `rustls` TLS design in `ophydra-net`, verification always on,
     pinned `webpki-roots`, optional per-target `ca_file`, no insecure verifier;
     pure-Rust SSH evaluated under dependency review.
@@ -38,9 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     wave 1 HTTP Basic/Form + SSH, wave 2 FTP/SMB/RDP/DBs, own `lab/` Compose
     with optional official Hydra container and no AGPL/GPL code copies.
   - Updated threat model, `SECURITY.md`, `CONTRIBUTING.md`, `docs/adapters.md`,
-    architecture, README and roadmap. Current releases remain simulation-only;
-    no live adapter, outbound network/TLS code, credential handling or
-    `ophydra-net` crate is implemented yet.
+    architecture, README, roadmap, schemas and ADR implementation notes.
+- Workspace version and workspace path dependency versions bumped to `0.7.0`.
 
 ## [0.6.1] - 2026-12-31
 
@@ -456,7 +488,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/manustik/ophydra/releases/tag/v0.7.0
 [0.6.1]: https://github.com/manustik/ophydra/releases/tag/v0.6.1
 [0.6.0]: https://github.com/manustik/ophydra/releases/tag/v0.6.0
 [0.5.0]: https://github.com/manustik/ophydra/releases/tag/v0.5.0

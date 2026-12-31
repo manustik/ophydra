@@ -29,7 +29,11 @@ async fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Validate { file },
         } => commands::config_validate::run(&file, format),
-        Command::Run { file, no_save } => commands::run::run(&file, format, no_save, db).await,
+        Command::Run {
+            file,
+            no_save,
+            authorized,
+        } => commands::run::run(&file, format, no_save, db, authorized).await,
         Command::Demo { no_save } => commands::demo::run(format, no_save, db).await,
         Command::History { command } => commands::history::run(&command, format, db),
         Command::Replay { run_id } => commands::replay::run(&run_id, format, db).await,

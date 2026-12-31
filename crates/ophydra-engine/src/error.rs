@@ -3,6 +3,7 @@
 use ophydra_core::errors::ErrorCategory;
 use ophydra_core::events::Component;
 use ophydra_core::ids::{AdapterId, TargetId};
+use ophydra_core::models::ExecutionMode;
 use ophydra_core::policy::PolicyViolation;
 use ophydra_core::state::InvalidTransition;
 
@@ -45,6 +46,24 @@ pub enum EngineError {
         /// Highest interface version supported by this engine.
         supported: u16,
     },
+    /// The adapter's network capability does not match the selected mode.
+    #[error(
+        "adapter `{adapter}` declares network_access={network_access} which is incompatible with `{mode}` mode"
+    )]
+    AdapterModeMismatch {
+        /// Adapter whose metadata was rejected.
+        adapter: AdapterId,
+        /// Mode requested by the policy.
+        mode: ExecutionMode,
+        /// Whether the adapter declared network access.
+        network_access: bool,
+    },
+    /// A network-mode adapter did not declare a network endpoint for a target.
+    #[error("network adapter did not declare a network endpoint for target `{target}`")]
+    NetworkTargetMissing {
+        /// Target missing an endpoint.
+        target: TargetId,
+    },
     /// An internal lifecycle transition was rejected.
     #[error(transparent)]
     State(#[from] InvalidTransition),
@@ -57,7 +76,9 @@ impl EngineError {
         match self {
             Self::AdapterNotRegistered(_)
             | Self::AdapterConfig { .. }
-            | Self::UnsupportedInterfaceVersion { .. } => ErrorCategory::Configuration,
+            | Self::UnsupportedInterfaceVersion { .. }
+            | Self::AdapterModeMismatch { .. }
+            | Self::NetworkTargetMissing { .. } => ErrorCategory::Configuration,
             Self::Policy(_) => ErrorCategory::PolicyDenied,
             Self::State(_) => ErrorCategory::Internal,
         }
@@ -71,6 +92,8 @@ impl EngineError {
             Self::AdapterNotRegistered(_)
             | Self::AdapterConfig { .. }
             | Self::UnsupportedInterfaceVersion { .. }
+            | Self::AdapterModeMismatch { .. }
+            | Self::NetworkTargetMissing { .. }
             | Self::State(_) => Component::Engine,
         }
     }
