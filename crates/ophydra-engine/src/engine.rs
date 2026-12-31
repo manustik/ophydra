@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use ophydra_core::credentials::Credential;
+use ophydra_core::credentials::{Credential, CredentialSource};
 use ophydra_core::events::{EventKind, EventSink};
 use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{
@@ -14,10 +14,11 @@ use ophydra_core::state::ExecutionStatus;
 use ophydra_core::traits::ProtocolAdapter;
 
 use crate::control::RunControl;
+use crate::credentials::{DiscoveredCredential, RunOutcome, SingleCredentialSource};
 use crate::error::EngineError;
 use crate::lifecycle::Lifecycle;
 use crate::registry::AdapterRegistry;
-use crate::scheduler::{NetworkExecution, Termination, execute_attempts};
+use crate::scheduler::{AttemptsOutcome, NetworkExecution, Termination, execute_attempts};
 
 struct Validated {
     adapter: Arc<dyn ProtocolAdapter>,
@@ -71,10 +72,34 @@ impl Engine {
         sink: &dyn EventSink,
         credential: Option<Credential>,
     ) -> Result<AuditResult, EngineError> {
+        let source = credential.map(|credential| {
+            Arc::new(SingleCredentialSource::new(credential)) as Arc<dyn CredentialSource>
+        });
+        self.run_with_credentials(plan, policy, control, sink, source, false)
+            .await
+            .map(|outcome| outcome.result)
+    }
+
+    /// Validates, authorizes and executes a plan with a lazy runtime credential
+    /// source for live authentication adapters.
+    ///
+    /// When `continue_after_found` is false (the default), a target stops after
+    /// its first accepted credential. Accepted credentials are returned only in
+    /// memory through [`RunOutcome::discovered`]; they are never persisted or
+    /// emitted in events.
+    pub async fn run_with_credentials(
+        &self,
+        plan: &AuditPlan,
+        policy: &ScopePolicy,
+        control: &RunControl,
+        sink: &dyn EventSink,
+        credentials: Option<Arc<dyn CredentialSource>>,
+        continue_after_found: bool,
+    ) -> Result<RunOutcome, EngineError> {
         let run_id = AuditRunId::generate();
         let mut lifecycle = Lifecycle::begin(run_id, sink)?;
 
-        let validated = self.validate(plan, policy, credential.as_ref());
+        let validated = self.validate(plan, policy, credentials.as_ref());
         let Validated {
             adapter,
             authorized,
@@ -101,14 +126,19 @@ impl Engine {
             scope: authorized.network_scope(),
             endpoints: &network_targets,
         });
-        let (findings, termination) = execute_attempts(
+        let AttemptsOutcome {
+            findings,
+            termination,
+            discovered,
+        } = execute_attempts(
             run_id,
             adapter,
             &context,
             &targets,
             authorized.budget(),
             network,
-            credential,
+            credentials,
+            continue_after_found,
             control.token(),
             sink,
         )
@@ -121,19 +151,28 @@ impl Engine {
         };
         lifecycle.finish(status, kind)?;
 
-        Ok(AuditResult::new(
-            run_id,
-            authorized.plan().adapter.clone(),
-            status,
-            findings,
-        ))
+        let result = AuditResult::new(run_id, authorized.plan().adapter.clone(), status, findings);
+        let discovered = discovered
+            .into_iter()
+            .enumerate()
+            .flat_map(|(index, credentials)| {
+                let target = targets[index].id.clone();
+                credentials
+                    .into_iter()
+                    .map(move |credential| DiscoveredCredential {
+                        target: target.clone(),
+                        credential,
+                    })
+            })
+            .collect();
+        Ok(RunOutcome { result, discovered })
     }
 
     fn validate(
         &self,
         plan: &AuditPlan,
         policy: &ScopePolicy,
-        credential: Option<&Credential>,
+        credentials: Option<&Arc<dyn CredentialSource>>,
     ) -> Result<Validated, EngineError> {
         let adapter = self
             .registry
@@ -157,10 +196,30 @@ impl Engine {
                 network_access,
             });
         }
-        if adapter.requires_credential() && credential.is_none() {
+        if adapter.requires_credential() && credentials.is_none() {
             return Err(EngineError::CredentialRequired {
                 adapter: plan.adapter.clone(),
             });
+        }
+        if let Some(source) = credentials {
+            let mut cursor = source
+                .cursor()
+                .map_err(|error| EngineError::CredentialSource {
+                    message: error.to_string(),
+                })?;
+            match cursor.next_credential() {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    return Err(EngineError::CredentialSource {
+                        message: "credential source produced no credentials".to_owned(),
+                    });
+                }
+                Err(error) => {
+                    return Err(EngineError::CredentialSource {
+                        message: error.to_string(),
+                    });
+                }
+            }
         }
         for target in &plan.targets {
             adapter.validate_config(&target.options).map_err(|error| {

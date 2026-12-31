@@ -88,14 +88,37 @@ fn one_of_string_enum<'a>(schema: &'a Value, pointer: &str) -> Vec<&'a str> {
 #[test]
 fn audit_result_schema_matches_demo_json() {
     let schema = schema("audit-result");
-    assert_eq!(required_set(&schema), property_keys(&schema));
+    let required = required_set(&schema);
+    let properties = property_keys(&schema);
+    assert!(required.is_subset(&properties));
+    assert!(properties.contains("discovered_credentials"));
+    assert!(!required.contains("discovered_credentials"));
+    assert_eq!(
+        required,
+        ["run_id", "adapter", "status", "findings", "summary"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
 
     let output = ophydra(&["--format", "json", "demo"]);
     assert!(output.status.success());
     let result: Value = serde_json::from_slice(&output.stdout).expect("demo stdout is valid JSON");
 
-    assert_eq!(keys(&result), required_set(&schema));
-    assert!(keys(&result).is_subset(&property_keys(&schema)));
+    assert_eq!(keys(&result), required);
+    assert!(keys(&result).is_subset(&properties));
+    let discovered_schema = &schema["$defs"]["discoveredCredential"];
+    assert_eq!(
+        required_set(discovered_schema),
+        property_keys(discovered_schema)
+    );
+    assert_eq!(
+        required_set(discovered_schema),
+        ["password", "target", "username"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    );
 
     let status_enum = string_enum(&schema, "/properties/status/enum");
     assert!(status_enum.contains(&result["status"].as_str().expect("status string")));

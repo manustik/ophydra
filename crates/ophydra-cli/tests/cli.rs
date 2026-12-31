@@ -1,9 +1,13 @@
 //! End-to-end tests for the `ophydra` binary.
 
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -88,7 +92,7 @@ fn help_lists_commands_and_safety_boundaries() {
         "serve",
         "completions",
         "man",
-        "simulation-only",
+        "simulation by default",
         "Exit codes",
     ] {
         assert!(
@@ -110,8 +114,24 @@ fn help_lists_commands_and_safety_boundaries() {
     let run_help = run(&["run", "--help"]);
     assert!(run_help.status.success());
     let run_text = stdout(&run_help);
-    assert!(run_text.contains("--authorized"));
-    assert!(run_text.contains("--no-save"));
+    for flag in [
+        "--authorized",
+        "--no-save",
+        "--user",
+        "--user-file",
+        "--password-file",
+        "--password-stdin",
+        "--pair-file",
+        "--pair-format",
+        "--deduplicate",
+        "--continue-after-found",
+        "--show-credentials",
+    ] {
+        assert!(
+            run_text.contains(flag),
+            "run help should mention {flag}:\n{run_text}"
+        );
+    }
 }
 
 #[test]
@@ -832,4 +852,466 @@ fn history_and_export_errors_are_operational_failures() {
     assert_eq!(zero_limit.status.code(), Some(2));
     assert!(stderr(&zero_limit).contains("--limit"));
     let _ = std::fs::remove_file(&db);
+}
+
+const VALID_BASIC_AUTHORIZATION: &str = "Basic bGFidXNlcjpsYWJwYXNz";
+
+fn unique_temp_dir(label: &str) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let path = std::env::temp_dir().join(format!(
+        "ophydra-cli-{label}-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&path).expect("creates temp dir");
+    path
+}
+
+fn run_with_stdin(args: &[&str], input: &[u8]) -> Output {
+    let mut child = ophydra()
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawns ophydra");
+    {
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        stdin.write_all(input).expect("writes stdin");
+    }
+    child.wait_with_output().expect("waits for ophydra")
+}
+
+struct LoopbackHttpAuthServer {
+    port: u16,
+    hits: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl LoopbackHttpAuthServer {
+    fn start(expected_authorization: &'static str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds loopback server");
+        listener
+            .set_nonblocking(true)
+            .expect("sets nonblocking listener");
+        let port = listener.local_addr().expect("local addr").port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let hits_for_thread = Arc::clone(&hits);
+        let stop_for_thread = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !stop_for_thread.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut request = Vec::new();
+                        let mut buffer = [0u8; 1024];
+                        loop {
+                            match stream.read(&mut buffer) {
+                                Ok(0) | Err(_) => break,
+                                Ok(read) => {
+                                    request.extend_from_slice(&buffer[..read]);
+                                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        hits_for_thread.fetch_add(1, Ordering::SeqCst);
+                        let headers = String::from_utf8_lossy(&request);
+                        let authorized = headers.lines().any(|line| {
+                            line.split_once(':').is_some_and(|(name, value)| {
+                                name.eq_ignore_ascii_case("authorization")
+                                    && value.trim() == expected_authorization
+                            })
+                        });
+                        let (status, body) = if authorized {
+                            ("200 OK", "OK")
+                        } else {
+                            ("401 Unauthorized", "denied")
+                        };
+                        let response = format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            hits,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn hits(&self) -> usize {
+        self.hits.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for LoopbackHttpAuthServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn network_http_config(port: u16, max_attempts: u32) -> String {
+    format!(
+        r#"version = 1
+adapter = "http"
+
+[policy]
+mode = "network"
+allowed_targets = ["lab-http"]
+
+[authorization]
+confirmed = true
+
+[network_scope]
+min_interval_ms = 0
+
+[[network_scope.grants]]
+host = "127.0.0.1"
+ports = ["{port}"]
+transports = ["tcp"]
+
+[budget]
+max_attempts = {max_attempts}
+max_concurrency = 1
+attempt_timeout_ms = 1000
+run_timeout_ms = 5000
+
+[[targets]]
+id = "lab-http"
+label = "Loopback HTTP Basic server"
+[targets.options]
+host = "127.0.0.1"
+port = {port}
+mode = "basic"
+path = "/basic"
+"#
+    )
+}
+
+#[test]
+fn network_run_streams_password_file_and_show_credentials_is_ephemeral() {
+    let server = LoopbackHttpAuthServer::start(VALID_BASIC_AUTHORIZATION);
+    let dir = unique_temp_dir("stream-show");
+    let db = fresh_db("stream-show");
+    let config_path = dir.join("network.toml");
+    let password_path = dir.join("passwords.txt");
+    std::fs::write(&config_path, network_http_config(server.port, 4)).expect("writes config");
+    std::fs::write(
+        &password_path,
+        b"\xEF\xBB\xBFwrong1\r\nlabpass\r\nwrong2\r\n",
+    )
+    .expect("writes password file");
+
+    let output = run(&[
+        "--db",
+        db.to_str().expect("utf-8 db"),
+        "--format",
+        "json",
+        "--log-level",
+        "debug",
+        "run",
+        config_path.to_str().expect("utf-8 config"),
+        "--authorized",
+        "--user",
+        "labuser",
+        "--password-file",
+        password_path.to_str().expect("utf-8 password file"),
+        "--show-credentials",
+    ]);
+    assert!(output.status.success(), "run failed: {}", stderr(&output));
+    assert_eq!(server.hits(), 2, "stops at first accepted credential");
+    let value = json_stdout(&output);
+    assert_eq!(value["status"], "completed");
+    assert_eq!(value["findings"][0]["outcome"], "passed");
+    let discovered = value["discovered_credentials"]
+        .as_array()
+        .expect("ephemeral discovered credentials array");
+    assert_eq!(discovered.len(), 1);
+    assert_eq!(discovered[0]["target"], "lab-http");
+    assert_eq!(discovered[0]["username"], "labuser");
+    assert_eq!(discovered[0]["password"], "labpass");
+    let logs = stderr(&output);
+    assert!(!logs.contains("labpass"));
+    assert!(!logs.contains("wrong1"));
+
+    let run_id = value["run_id"].as_str().expect("run id");
+    let history = run(&[
+        "--db",
+        db.to_str().expect("utf-8 db"),
+        "--format",
+        "json",
+        "history",
+        "show",
+        run_id,
+    ]);
+    assert!(
+        history.status.success(),
+        "history show failed: {}",
+        stderr(&history)
+    );
+    let history_raw = stdout(&history);
+    assert!(!history_raw.contains("labpass"));
+    assert!(!history_raw.contains("wrong1"));
+    assert!(!history_raw.contains("discovered_credentials"));
+    assert!(!history_raw.contains("passwords.txt"));
+
+    let export = run(&[
+        "--db",
+        db.to_str().expect("utf-8 db"),
+        "export",
+        run_id,
+        "--report",
+        "html",
+    ]);
+    assert!(export.status.success());
+    let export_raw = stdout(&export);
+    assert!(!export_raw.contains("labpass"));
+    assert!(!export_raw.contains("wrong1"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn network_run_pair_file_never_prints_credentials_by_default() {
+    let server = LoopbackHttpAuthServer::start(VALID_BASIC_AUTHORIZATION);
+    let dir = unique_temp_dir("pair-file");
+    let config_path = dir.join("network.toml");
+    let pair_path = dir.join("pairs.txt");
+    std::fs::write(&config_path, network_http_config(server.port, 4)).expect("writes config");
+    std::fs::write(&pair_path, "wrong:secretvalue\nlabuser:labpass\n").expect("writes pairs");
+
+    let output = run(&[
+        "--format",
+        "json",
+        "--log-level",
+        "debug",
+        "run",
+        config_path.to_str().expect("utf-8 config"),
+        "--authorized",
+        "--pair-file",
+        pair_path.to_str().expect("utf-8 pairs"),
+        "--pair-format",
+        "colon",
+        "--deduplicate",
+        "--no-save",
+    ]);
+    assert!(output.status.success(), "run failed: {}", stderr(&output));
+    assert_eq!(server.hits(), 2);
+    let raw = stdout(&output);
+    assert!(!raw.contains("labpass"));
+    assert!(!raw.contains("secretvalue"));
+    assert!(!raw.contains("labuser"));
+    assert!(!raw.contains("discovered_credentials"));
+    let value: Value = serde_json::from_str(&raw).expect("json stdout");
+    assert_eq!(value["findings"][0]["outcome"], "passed");
+    let logs = stderr(&output);
+    assert!(!logs.contains("labpass"));
+    assert!(!logs.contains("secretvalue"));
+    assert!(!logs.contains("labuser"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn network_run_reads_single_password_from_stdin() {
+    let server = LoopbackHttpAuthServer::start(VALID_BASIC_AUTHORIZATION);
+    let dir = unique_temp_dir("stdin");
+    let config_path = dir.join("network.toml");
+    std::fs::write(&config_path, network_http_config(server.port, 1)).expect("writes config");
+
+    let output = run_with_stdin(
+        &[
+            "--format",
+            "json",
+            "run",
+            config_path.to_str().expect("utf-8 config"),
+            "--authorized",
+            "--user",
+            "labuser",
+            "--password-stdin",
+            "--no-save",
+        ],
+        b"labpass\n",
+    );
+    assert!(
+        output.status.success(),
+        "stdin run failed: {}",
+        stderr(&output)
+    );
+    assert_eq!(server.hits(), 1);
+    let raw = stdout(&output);
+    assert!(!raw.contains("labpass"));
+    let value: Value = serde_json::from_str(&raw).expect("json stdout");
+    assert_eq!(value["findings"][0]["outcome"], "passed");
+
+    let multiline = run_with_stdin(
+        &[
+            "run",
+            config_path.to_str().expect("utf-8 config"),
+            "--authorized",
+            "--user",
+            "labuser",
+            "--password-stdin",
+            "--no-save",
+        ],
+        b"one\ntwo\n",
+    );
+    assert_eq!(multiline.status.code(), Some(2));
+    assert!(stderr(&multiline).contains("password from stdin"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn network_run_rejects_invalid_credential_flag_combinations() {
+    let dir = unique_temp_dir("flag-combos");
+    let config_path = fixture("network_http.toml");
+    let config_text = config_path.to_str().expect("utf-8 config");
+    let users = dir.join("users.txt");
+    let passwords = dir.join("passwords.txt");
+    std::fs::write(&users, "labuser\n").expect("writes users");
+    std::fs::write(&passwords, "labpass\n").expect("writes passwords");
+    let users_text = users.to_str().expect("utf-8 users");
+    let passwords_text = passwords.to_str().expect("utf-8 passwords");
+
+    let missing_pair = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--user-file",
+        users_text,
+        "--no-save",
+    ]);
+    assert_eq!(missing_pair.status.code(), Some(2));
+    assert!(stderr(&missing_pair).contains("must be provided together"));
+
+    let conflicting_pair = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--pair-file",
+        users_text,
+        "--user",
+        "labuser",
+        "--no-save",
+    ]);
+    assert_eq!(conflicting_pair.status.code(), Some(2));
+    assert!(stderr(&conflicting_pair).contains("cannot be combined"));
+
+    let conflicting_password = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--user",
+        "labuser",
+        "--password-file",
+        passwords_text,
+        "--password-stdin",
+        "--no-save",
+    ]);
+    assert_eq!(conflicting_password.status.code(), Some(2));
+    assert!(stderr(&conflicting_password).contains("cannot be combined"));
+
+    let stdin_with_user_file = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--user-file",
+        users_text,
+        "--password-stdin",
+        "--no-save",
+    ]);
+    assert_eq!(stdin_with_user_file.status.code(), Some(2));
+    assert!(stderr(&stdin_with_user_file).contains("--password-stdin requires --user"));
+
+    let empty_users = dir.join("empty-users.txt");
+    std::fs::write(&empty_users, "\n# comment\n").expect("writes empty users");
+    let empty_source = run(&[
+        "run",
+        config_text,
+        "--authorized",
+        "--user-file",
+        empty_users.to_str().expect("utf-8 empty users"),
+        "--password-file",
+        passwords_text,
+        "--no-save",
+    ]);
+    assert_eq!(empty_source.status.code(), Some(2));
+    assert!(stderr(&empty_source).contains("contains no credentials"));
+
+    let lab_credentials = run(&[
+        "run",
+        example_config().to_str().expect("utf-8 lab config"),
+        "--user",
+        "labuser",
+        "--password-file",
+        passwords_text,
+        "--no-save",
+    ]);
+    assert_eq!(lab_credentials.status.code(), Some(2));
+    assert!(stderr(&lab_credentials).contains("only valid in network mode"));
+
+    let lab_show = run(&[
+        "run",
+        example_config().to_str().expect("utf-8 lab config"),
+        "--show-credentials",
+        "--no-save",
+    ]);
+    assert_eq!(lab_show.status.code(), Some(2));
+    assert!(stderr(&lab_show).contains("only valid in network mode"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn network_run_streams_user_and_password_files_without_leaking() {
+    let server = LoopbackHttpAuthServer::start(VALID_BASIC_AUTHORIZATION);
+    let dir = unique_temp_dir("user-password-files");
+    let config_path = dir.join("network.toml");
+    let users_path = dir.join("users.txt");
+    let passwords_path = dir.join("passwords.txt");
+    std::fs::write(&config_path, network_http_config(server.port, 4)).expect("writes config");
+    std::fs::write(&users_path, "# lab identities\nwronguser\nlabuser\n").expect("writes users");
+    std::fs::write(&passwords_path, "labpass\n").expect("writes passwords");
+
+    let output = run(&[
+        "--format",
+        "json",
+        "run",
+        config_path.to_str().expect("utf-8 config"),
+        "--authorized",
+        "--user-file",
+        users_path.to_str().expect("utf-8 users"),
+        "--password-file",
+        passwords_path.to_str().expect("utf-8 passwords"),
+        "--deduplicate",
+        "--no-save",
+    ]);
+    assert!(output.status.success(), "run failed: {}", stderr(&output));
+    assert_eq!(server.hits(), 2);
+    let raw = stdout(&output);
+    assert!(!raw.contains("labpass"));
+    assert!(!raw.contains("labuser"));
+    assert!(!raw.contains("wronguser"));
+    let value: Value = serde_json::from_str(&raw).expect("json stdout");
+    assert_eq!(value["findings"][0]["outcome"], "passed");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

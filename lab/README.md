@@ -84,6 +84,15 @@ cargo run -p ophydra-cli -- run examples/network-http-lab.toml \
 For form POST, use an `http` target with `mode = "form_post"`, `path = "/login"`,
 and `failure_text = "Login failed"` (GET form uses `mode = "form_get"`).
 
+Multiple user-supplied credentials can be streamed lazily with
+`--user-file users.txt --password-file passwords.txt` (or a pair file:
+`--pair-file pairs.txt --pair-format colon|csv|tsv`), optionally with
+`--deduplicate`; a target stops at its first accepted credential unless
+`--continue-after-found` is passed. `--show-credentials` prints accepted
+matches only to the current stdout and never saves them to history. Keep
+password files out of the repository and rely on `max_attempts`, pacing and the
+circuit breaker; never pass passwords as command-line arguments.
+
 For SSH, first obtain the container's host-key fingerprint from the loopback
 port (`ssh-keyscan`/`ssh-keygen` if installed, or your SSH tooling), then use an
 `ssh` target with `host = "127.0.0.1"`, `port = 2222`, and either

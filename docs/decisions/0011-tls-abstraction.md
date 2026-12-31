@@ -1,6 +1,6 @@
 # ADR 0011: TLS abstraction design
 
-- **Status:** Accepted and implemented in Phase 6D (`ophydra-net` verified `rustls` TLS); multi-credential streaming remains Phase 6E
+- **Status:** Accepted and implemented in Phase 6D (`ophydra-net` verified `rustls` TLS); credential streaming delivered in Phase 6E
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 

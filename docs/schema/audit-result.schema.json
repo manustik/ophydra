@@ -34,6 +34,13 @@
     },
     "summary": {
       "$ref": "#/$defs/summary"
+    },
+    "discovered_credentials": {
+      "type": "array",
+      "description": "Ephemeral CLI-only field emitted with --show-credentials; never stored in history, reports, events or logs.",
+      "items": {
+        "$ref": "#/$defs/discoveredCredential"
+      }
     }
   },
   "$defs": {
@@ -77,6 +84,22 @@
           ]
         },
         "detail": {
+          "type": "string"
+        }
+      }
+    },
+    "discoveredCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "username", "password"],
+      "properties": {
+        "target": {
+          "$ref": "#/$defs/identifier"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
           "type": "string"
         }
       }

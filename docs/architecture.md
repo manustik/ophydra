@@ -42,7 +42,7 @@ Pure domain layer. Dependencies: `serde`, `serde_json`, `thiserror`,
 | `state` | `ExecutionStatus`, `InvalidTransition`, `StateTracker`. |
 | `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`; default-deny allowlist + network-mode authorization/scope gates, carried into `AuthorizedPlan`. |
 | `scope` | Policy-v2 network scope model: validated `HostPattern` (exact DNS, constrained `*.suffix`, IP, CIDR), `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkTarget`, default-deny `NetworkScope::authorize`/`authorize_target` and validated `min_interval_ms`. Consumed by policy, engine and `ophydra-net`. |
-| `credentials` | `Credential` (redacted `Debug`/`Display`, non-serializable runtime username/password pair). |
+| `credentials` | `Credential` (redacted `Debug`/`Display`, non-serializable runtime username/password pair), lazy `CredentialSource`/`CredentialCursor` traits and `CredentialSourceError` (messages never contain credential values). |
 | `config` | Strict TOML-shaped `AuditConfig` schema (`[authorization]`, `[network_scope]`), `ConfigIssue`, `compile()`. |
 | `redaction` | `SecretString`, `is_sensitive_key`, `sanitize_text`, `sanitize_metadata`. |
 | `events` | `AuditEvent`, `EventKind`, `Component`, `EventSink`, `CollectingSink`, `NullEventSink`. |
@@ -86,18 +86,28 @@ Orchestration over Tokio.
 - `Engine::run(plan, policy, control, sink)`:
   1. creates a run id and enters `validating` (`validation_started` event);
   2. looks up the adapter, authorizes the plan through `ScopePolicy::authorize`,
-     and calls `validate_config` for every target;
+     validates runtime credentials when supplied and calls `validate_config`
+     for every target;
   3. on failure emits `validation_failed` and returns `EngineError`;
   4. enters `running` (`validation_passed` event);
   5. runs the bounded scheduler (`scheduler.rs`);
   6. enters `completed`, `cancelled` or `timed_out` and emits the matching
      run-level event;
-  7. returns `AuditResult`.
-- Scheduler: at most `max_concurrency` tasks live in a `JoinSet`. Each attempt
-  races adapter `check` against the per-attempt timeout and a child
-  cancellation token. The total deadline is checked before launches and while
-  waiting. Panics surface as `JoinError` and become `inconclusive` / `internal`
-  findings. Findings are finalized in target order.
+  7. returns `AuditResult` (`run_with_credential` keeps the single-credential
+     API; `run_with_credentials` returns `RunOutcome` with ephemeral
+     `discovered` matches).
+- Scheduler: at most `max_concurrency` tasks live in a `JoinSet`. Each target
+  owns an independent lazy `CredentialCursor`; cursors advance only when that
+  target is ready for another attempt, and the run-wide `max_attempts` budget
+  caps total expanded attempts. Failed definitive attempts advance the cursor;
+  accepted credentials stop the target by default (`continue_after_found`
+  continues); non-definitional errors stop that target; `rate_limited` opens
+  the per-endpoint breaker. Each attempt races adapter `check` against the
+  per-attempt timeout and a child cancellation token. The total deadline is
+  checked before launches and while waiting. Panics surface as `JoinError` and
+  become `inconclusive` / `internal` findings. Final findings are returned in
+  target order; intermediate attempts emit `attempt_finished` events as the
+  target advances.
 - `RunControl`: clonable cancellation handle.
 
 ### `ophydra-net` (Phase 6C/6D)
@@ -187,7 +197,7 @@ Binary `ophydra`, built with Clap.
 | `ophydra --help` | Usage, options, exit codes. |
 | `ophydra version` | Human or JSON build information (version, commit, target, profile). |
 | `ophydra config validate <FILE>` | Strict TOML parse → schema → semantic compile → policy authorization → simulator option validation. No execution. Exit `0` valid, `1` invalid, `2` operational error. |
-| `ophydra run <FILE>` | Same validation as `config validate`, then executes the compiled plan through the engine and prints the `AuditResult`. Saved to the history database by default (`--no-save` opts out). Exit `0` when the run completes (even with failed/inconclusive findings), `1` invalid configuration, `2` operational or engine error. |
+| `ophydra run <FILE>` | Same validation as `config validate`, then executes the compiled plan through the engine and prints the `AuditResult`. Saved to the history database by default (`--no-save` opts out). Network mode requires `--authorized` and user-supplied runtime credentials (`--user`/`--user-file` + `--password-file`/`--password-stdin`, or `--pair-file` with `--pair-format colon\|csv\|tsv`), streamed lazily with bounded `--deduplicate`; `--continue-after-found` keeps going after a match and `--show-credentials` prints ephemeral discovered matches to stdout only. Exit `0` when the run completes (even with failed/inconclusive findings), `1` invalid configuration, `2` operational or engine error. |
 | `ophydra demo` | Built-in plan with one target per scenario, budget 7 attempts / concurrency 3 / 50 ms attempt timeout / 2500 ms run timeout. Prints human table or `AuditResult` JSON; saved to history by default (`--no-save` opts out). |
 | `ophydra history list [--limit N]` | Lists stored runs newest first (human table or `HistoryList` JSON). |
 | `ophydra history show <RUN_ID>` | Shows a stored run (metadata plus result table, or `StoredRun` JSON including the configuration snapshot). |
@@ -265,15 +275,15 @@ rendered from the stored `AuditResult` without re-executing anything.
   extended in v0.6.1.** Loopback-only, read-only HTTP dashboard/API/metrics in
   `ophydra-cli`; no remote access, TLS, write endpoints or audit execution over
   HTTP.
-- **ADR 0010/0011/0014 (Phase 6 live mode): accepted; Phase 6C foundation and
-  Phase 6D HTTP/SSH adapters implemented.** TLS, single-credential runtime
-  input and static CLI registration are present; multi-credential streaming
-  sources and `--show-credentials` remain Phase 6E.
+- **ADR 0010/0011/0014 (Phase 6 live mode): accepted; Phases 6C, 6D and 6E
+  implemented.** TLS, HTTP/SSH adapters, static CLI registration, lazy
+  streaming credential sources, bounded deduplication and ephemeral
+  `--show-credentials` are present; Phase 6F hardening/benchmarks remain.
 - **Still Proposed, not implemented or active:** ADR 0012 Stages 2–3
   (manifest-based plugin discovery, signing, out-of-process plugins, optional
   WASM; dynamic library loading rejected).
 
-#### Phase 6 live architecture (6C/6D delivered; 6E–6F pending)
+#### Phase 6 live architecture (6C/6D/6E delivered; 6F pending)
 
 - **Execution gates (6C delivered):** `ExecutionMode::Network` (`mode =
   "network"`) is in `ophydra-core`; configuration supports top-level
@@ -303,14 +313,26 @@ rendered from the stored `AuditResult` without re-executing anything.
   registered/deleted). `ophydra-core` stays free of
   Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
   deadlines, cancellation and panic isolation. No dynamic plugins.
-- **Credentials (6D partial):** `Credential` in core with redacted
+- **Credentials (6D/6E delivered):** `Credential` in core with redacted
   `Debug`/`Display`, non-serializable; `CheckRequest.credential` plus
   `ExecutionContext.network_scope`; `Engine::run_with_credential` and
-  `requires_credential` validation; CLI `run --user <USER> --password-file
-  <PATH>` loads one explicit password file (no argv passwords, no multi-line
-  list yet). Phase 6E adds streaming user/password/pair sources, lazy product
-  and `--show-credentials`; no bundled lists/downloads/`nsr` transforms.
-  Secrets never persist; live replay is disabled.
+  `requires_credential` validation. `CredentialSource`/`CredentialCursor` let
+  the scheduler open an independent lazy cursor per target. CLI `run` accepts
+  `--user`/`--user-file` with `--password-file`/`--password-stdin` (single
+  stdin password), or `--pair-file` with `--pair-format colon|csv|tsv`.
+  Credential files are UTF-8, normalize one leading BOM and CRLF/CR/LF line
+  endings, skip blank/comment (`#`) lines, reject control characters and
+  lines over 4096 bytes, and optionally `--deduplicate` with a bounded cache
+  (4096 entries per list; after the cap new values are emitted without being
+  remembered). The Cartesian product is never materialized: each target reads
+  users and reopens the password file lazily per user. Stop-on-first-success
+  is the default; `--continue-after-found` keeps trying and `--show-credentials`
+  exposes accepted matches only in the current output (JSON
+  `discovered_credentials`), never in events/history/reports/logs. Only a
+  definitive `failed` advances the cursor; errors stop that target and
+  `rate_limited` opens the per-endpoint breaker. `max_attempts` caps total
+  attempts across targets. No bundled lists/downloads/`nsr` transforms; live
+  replay is disabled.
 - **TLS/SSH (6D delivered):** `rustls` with verification always enabled,
   pinned `webpki-roots`, optional per-target `ca_file`, no insecure verifier;
   pure-Rust `russh` SSH password auth with required host-key verification
@@ -407,11 +429,15 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - `sanitize_text` replaces control characters, masks URL userinfo and
   sensitive `key=value` / `key: value` assignments, and truncates to 512
   characters.
-- Credentials are runtime-only (`Credential` in `ophydra-core::credentials`,
-  redacted `Debug`/`Display`) and never serialized into configuration snapshots,
-  history, events or reports. Phase 6D CLI accepts a single `--user` +
-  `--password-file` (password file contents are not echoed or persisted); full
-  multi-credential streaming/display UX remains Phase 6E.
+- Credentials are runtime-only (`Credential` and lazy cursors in
+  `ophydra-core::credentials`, redacted `Debug`/`Display`) and never serialized
+  into configuration snapshots, history, events or reports. CLI `--user`/
+  `--user-file`/`--password-file`/`--password-stdin`/`--pair-file` inputs are
+  read lazily with bounded line/dedup buffers; file paths and contents are not
+  stored in snapshots. `--show-credentials` writes accepted matches only to the
+  current stdout output (JSON adds an ephemeral top-level
+  `discovered_credentials` array); history, exports and events never contain
+  them.
 
 ## Testing layout
 
@@ -419,7 +445,14 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Property-based tests: `crates/ophydra-core/tests/properties.rs`.
 - Engine integration tests with synthetic adapters and paused Tokio time:
   `crates/ophydra-engine/tests/engine.rs` (including network mode scope
-  validation, per-endpoint serialization/pacing and rate-limit circuit breaker).
+  validation, per-endpoint serialization/pacing, rate-limit circuit breaker,
+  lazy multi-credential stop/exhaustion/continue-after-found/error-stop and
+  global attempt-budget expansion tests).
+- CLI credential tests: unit tests in `crates/ophydra-cli/src/credentials.rs`
+  cover BOM/CRLF/CR normalization, comments/blanks, size/UTF-8/control limits,
+  pair formats, bounded deduplication and redacted errors; loopback HTTP CLI
+  tests cover streaming password files, pair files, stdin, ephemeral
+  `--show-credentials`, history/export redaction and invalid flag combinations.
 - Network runtime/adapter tests: `crates/ophydra-net/tests/runtime.rs` cover
   loopback authorization, TCP connect, denied/unsupported transports and error
   mapping; `crates/ophydra-net/tests/adapters.rs` runs loopback HTTP Basic/Form

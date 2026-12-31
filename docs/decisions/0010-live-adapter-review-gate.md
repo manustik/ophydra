@@ -1,6 +1,6 @@
 # ADR 0010: Live adapter security and authorization review gate
 
-- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the foundation and Phase 6D delivered the reviewed wave-1 `http`/`ssh` adapters with static CLI registration — multi-credential streaming remains Phase 6E
+- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the foundation, Phase 6D delivered the reviewed wave-1 `http`/`ssh` adapters with static CLI registration and Phase 6E delivered lazy streaming multi-credential input (v0.9.0)
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 - **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`,
@@ -189,8 +189,9 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
 
 ## Consequences
 
-- Simulation remains the default; Phase 6C/6D implement opt-in network mode and
-  reviewed wave-1 adapters. Each additional adapter still requires review.
+- Simulation remains the default; Phases 6C/6D/6E implement opt-in network
+  mode, reviewed wave-1 adapters and streaming credentials. Each additional
+  adapter still requires review.
 - Live work has explicit, public, reviewable criteria and cannot land
   silently through a normal pull request.
 - The brief is explicitly amended to allow user-supplied credentials under
@@ -233,5 +234,25 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
   `EngineError::CredentialRequired` wire runtime credentials without persisting
   them.
 - CLI `run --user <USER> --password-file <PATH>` supplies one credential for
-  network mode; password-file lists/streaming and `--show-credentials` remain
-  Phase 6E.
+  network mode (streaming lists/pairs and `--show-credentials` follow in
+  Phase 6E, below).
+
+## Implementation notes (v0.9.0 - Phase 6E streaming credentials)
+
+- `ophydra-core::credentials` adds `CredentialSource`/`CredentialCursor` traits
+  and `CredentialSourceError` (messages never include credential values).
+  `Engine::run_with_credentials` validates a non-empty source and schedules one
+  lazy cursor per target; `RunOutcome` returns accepted `DiscoveredCredential`s
+  in memory only.
+- Scheduler advances a target's cursor only on a definitive `failed`; accepted
+  credentials stop the target by default (`continue_after_found` continues);
+  non-definitional errors stop that target; `rate_limited` opens the
+  per-endpoint breaker; the global `max_attempts` budget caps total expanded
+  attempts across targets and marks unfinished targets `budget_exhausted`.
+- CLI `run` accepts `--user`/`--user-file` with `--password-file` or single
+  `--password-stdin`, or `--pair-file` (`--pair-format colon|csv|tsv`), with
+  UTF-8 BOM/CRLF/CR/LF normalization, blank/`#` comment skipping, 4096-byte
+  line and bounded 4096-entry `--deduplicate` caches, and control-character
+  rejection. `--continue-after-found` and `--show-credentials` are network-mode
+  only; `--show-credentials` emits ephemeral stdout only (JSON
+  `discovered_credentials`), never history/reports/events/logs.

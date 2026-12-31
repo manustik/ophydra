@@ -96,11 +96,14 @@ Linux and Windows builds.
   and `python lab/scripts/smoke.py`; lab ports are loopback-only and fixtures
   are synthetic. Do not add real credentials, real targets or external CI
   dependencies on Docker/Hydra.
-- Phase 6C/6D runtime and adapter tests live in
+- Phase 6C/6D/6E runtime, adapter and credential tests live in
   `crates/ophydra-net/tests/runtime.rs`, `crates/ophydra-net/tests/adapters.rs`
-  (in-process HTTP/TLS/SSH servers), and `crates/ophydra-engine/tests/engine.rs`
-  (network mode scope, pacing and circuit breaker with paused Tokio time);
-  keep new network-mode tests offline/loopback and deterministic.
+  (in-process HTTP/TLS/SSH servers), `crates/ophydra-engine/tests/engine.rs`
+  (network mode scope, pacing, circuit breaker, lazy multi-credential streaming
+  and budgets with paused Tokio time), `crates/ophydra-cli/src/credentials.rs`
+  (streaming file/pair parsing and bounded dedup) and loopback HTTP CLI tests
+  in `crates/ophydra-cli/tests/cli.rs`; keep new network-mode tests
+  offline/loopback and deterministic.
 - Every adapter must pass the shared conformance suite from
   `ophydra-conformance` (see `crates/ophydra-lab/tests/conformance.rs` and
   ADR 0007); add valid, pending and invalid option samples for your adapter.
@@ -152,9 +155,9 @@ Linux and Windows builds.
   versioning), ADR 0012 Stage 1 is implemented (static external adapter author
   kit/example), and ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential/pacing/lab policy) are accepted and
-  implemented for Phase 6C/6D (single-credential `http`/`ssh`), with
-  multi-credential streaming/display remaining Phase 6E. ADR 0012 Stages 2-3
-  plugins remain Proposed and inactive. Do not add live adapters, network/TLS
+  implemented for Phase 6C/6D/6E (`http`/`ssh`, verified TLS, lazy streaming
+  credential sources and ephemeral display). ADR 0012 Stages 2-3 plugins
+  remain Proposed and inactive. Do not add live adapters, network/TLS
   code, dynamic plugin loading or other gated features without the explicit
   maintainer approval required by those ADRs. External adapter contributions
   must follow `docs/adapters.md` and pass `ophydra-conformance`.
@@ -162,8 +165,11 @@ Linux and Windows builds.
   `[authorization] confirmed = true`, a non-empty `[network_scope]` and the CLI
   `--authorized` flag; the engine revalidates scope before every attempt.
   Credential input is user-supplied only (no argv password, no bundled lists or
-  transforms); 6D supports a single `--user` + `--password-file`, while 6E adds
-  streaming multi-credential sources with bounded memory. Pacing defaults
+  transforms): single/user files + password files or single stdin password, or
+  pair files (colon/CSV/TSV), streamed lazily per target with bounded line and
+  dedup buffers; `max_attempts` caps expanded attempts, stop-on-first-success is
+  the default (`--continue-after-found` opts out), and `--show-credentials` is
+  explicit ephemeral stdout only. Pacing defaults
   (`max_concurrency` 4, `min_interval_ms` 1000, one attempt per target,
   mandatory `max_attempts`, lockout circuit breaker) must stay enforced and
   configurable within their documented ranges. TLS uses `rustls` with

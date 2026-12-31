@@ -144,6 +144,22 @@ has one entry per target).
 | `findings[].error_category` | string or null | `configuration`, `policy_denied`, `budget_exhausted`, `rate_limited`, `timeout`, `unavailable`, `protocol`, `cancelled`, `internal`. |
 | `findings[].detail` | string | Sanitized explanation. |
 | `summary` | object | Counts by outcome; `total` equals `findings.len()`. |
+| `discovered_credentials` | array (optional) | Present only on `run` with explicit `--show-credentials`; each item has `target`, `username` and `password` strings from an accepted live credential. Ephemeral stdout only: never stored in history, reports, events or logs. Omitted otherwise, so `demo` output keeps the required fields only. |
+
+Credential handling in `run`: live HTTP/SSH checks require user-supplied
+credentials (`--user`/`--user-file` with `--password-file` or single
+`--password-stdin`, or `--pair-file` with `--pair-format colon|csv|tsv`).
+Credential files are read lazily per target (UTF-8, BOM/line-ending normalized,
+blank/`#` comment lines skipped, 4096-byte line limit, optional bounded
+`--deduplicate`), never stored in config snapshots or history. By default a
+target stops at its first accepted credential (`--continue-after-found` keeps
+going); `max_attempts` caps total expanded attempts. A target that exhausts a
+credential stream reports its last definitive outcome (`passed`/`failed`), or
+the terminal error finding if an attempt failed with a non-definitional error;
+unfinished targets stopped by the attempt budget report
+`skipped`/`budget_exhausted`. Credential values and file paths never appear in
+findings, events, logs, history or reports unless `--show-credentials` is
+explicitly passed for the current stdout output.
 
 Classification rules for errors (never `passed` or `failed`):
 
@@ -209,8 +225,10 @@ Returns a `StoredRun`:
 
 `config_toml` is the validated configuration snapshot used to execute (and
 replay) the run. It is stored locally in the SQLite history database and
-contains only simulation configuration and synthetic target options; no real
-credentials exist in this milestone.
+contains only configuration and target options; runtime CLI credentials,
+credential values and credential-file paths are never stored there or in
+`result` (including when `--show-credentials` was used). Live/network runs
+cannot be replayed; simulation replays retain their existing behaviour.
 
 ## `ophydra export <RUN_ID> --report <json|csv|html>`
 

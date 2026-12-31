@@ -70,6 +70,12 @@ pub enum EngineError {
         /// Adapter that requires a credential.
         adapter: AdapterId,
     },
+    /// A runtime credential source could not be opened or produced no credentials.
+    #[error("credential source error: {message}")]
+    CredentialSource {
+        /// Sanitized description that never contains credential values.
+        message: String,
+    },
     /// An internal lifecycle transition was rejected.
     #[error(transparent)]
     State(#[from] InvalidTransition),
@@ -85,7 +91,8 @@ impl EngineError {
             | Self::UnsupportedInterfaceVersion { .. }
             | Self::AdapterModeMismatch { .. }
             | Self::NetworkTargetMissing { .. }
-            | Self::CredentialRequired { .. } => ErrorCategory::Configuration,
+            | Self::CredentialRequired { .. }
+            | Self::CredentialSource { .. } => ErrorCategory::Configuration,
             Self::Policy(_) => ErrorCategory::PolicyDenied,
             Self::State(_) => ErrorCategory::Internal,
         }
@@ -102,6 +109,7 @@ impl EngineError {
             | Self::AdapterModeMismatch { .. }
             | Self::NetworkTargetMissing { .. }
             | Self::CredentialRequired { .. }
+            | Self::CredentialSource { .. }
             | Self::State(_) => Component::Engine,
         }
     }

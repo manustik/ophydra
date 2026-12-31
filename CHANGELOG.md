@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-31
+
+Phase 6E — lazy streaming credential engine and CLI for opt-in live HTTP/SSH
+checks, with bounded deduplication, stop-on-first-success and ephemeral
+credential display.
+
+### Added
+
+- **Credential streaming traits:** `CredentialSource`, `CredentialCursor` and
+  `CredentialSourceError` in `ophydra-core::credentials` provide independent
+  lazy per-target cursors; `Engine::run_with_credentials` accepts a source and
+  returns `RunOutcome { result, discovered }` with redacted,
+  non-serializable `DiscoveredCredential` matches (never persisted in history,
+  events, reports or logs). Validation rejects empty/failing sources.
+- **Scheduler multi-credential support:** each target advances its own cursor
+  only when ready; definitive `failed` advances to the next credential,
+  accepted credentials stop the target by default (`continue_after_found`
+  continues), non-definitional errors stop that target, `rate_limited` still
+  opens the per-endpoint circuit breaker, and the global `max_attempts` budget
+  caps total expanded attempts across targets (unfinished targets report
+  `skipped`/`budget_exhausted`). Intermediate attempts emit `attempt_finished`
+  events; final findings remain in target order.
+- **CLI credential inputs (`run`, network mode only):**
+  - `--user <USER>` or `--user-file <PATH>` combined with multi-line
+    `--password-file <PATH>` or single-password `--password-stdin` (stdin
+    requires `--user`);
+  - `--pair-file <PATH>` with `--pair-format colon|csv|tsv` (colon splits at
+    the first `:`; CSV/TSV support quoted fields and `""` escapes);
+  - `--deduplicate` with a bounded 4096-entry cache per list/cursor;
+  - `--continue-after-found` to keep trying after an accepted credential;
+  - `--show-credentials` to print accepted matches to the current stdout only
+    (JSON adds the ephemeral `discovered_credentials` array; never saved).
+- **Streaming file parsing:** UTF-8 files normalize one leading BOM and
+  CRLF/CR/LF line endings, skip blank lines and lines whose first non-space
+  character is `#`, reject lines over 4096 bytes and control characters in
+  credentials, and include only path/line/format in errors (never values).
+  Cartesian products reopen the password file lazily per user and are never
+  materialized.
+- **Tests:** core trait/redaction tests, CLI credential parser unit tests
+  (BOM/CRLF, comments/blanks, size/UTF-8/control errors, colon/CSV/TSV,
+  bounded dedup, empty sources, redacted `Debug`), engine multi-credential
+  tests (first-success stop, exhaustion, `continue-after-found`, error stop,
+  global attempt budget, empty-source validation, event redaction) and CLI
+  loopback HTTP tests (streaming password/pair files, stdin, ephemeral
+  `--show-credentials`, history/export redaction and invalid flag
+  combinations).
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.9.0`.
+- `AuditResult` JSON contract adds optional `discovered_credentials` only for
+  explicit `--show-credentials` output; stored runs keep the required
+  `AuditResult` fields and schema tests allow this optional CLI-only field.
+- CLI help now describes simulation-by-default/opt-in live mode and the new
+  credential flags and input formats.
+- Updated README, architecture, roadmap, threat model, SECURITY, CONTRIBUTING,
+  `docs/json-output.md` and ADRs 0010/0011/0014 for Phase 6E.
+
 ## [0.8.0] - 2026-12-31
 
 Phase 6D — opt-in live HTTP/SSH adapters, `rustls` TLS verification and

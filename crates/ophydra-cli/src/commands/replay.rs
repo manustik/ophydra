@@ -58,6 +58,8 @@ pub async fn run(
         &compiled.plan,
         &compiled.policy,
         None,
+        false,
+        false,
         format,
         None,
         Some(persist),
