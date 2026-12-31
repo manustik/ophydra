@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context;
+use ophydra_core::credentials::Credential;
 use ophydra_core::events::{AuditEvent, EventSink};
 use ophydra_core::ids::AuditRunId;
 use ophydra_core::models::{AuditPlan, AuditResult};
@@ -35,6 +36,7 @@ pub(crate) async fn execute(
     registry: AdapterRegistry,
     plan: &AuditPlan,
     policy: &ScopePolicy,
+    credential: Option<Credential>,
     format: OutputFormat,
     heading: Option<&str>,
     persist: Option<PersistOptions>,
@@ -60,7 +62,9 @@ pub(crate) async fn execute(
     });
 
     let sink = LoggingEventSink;
-    let outcome = engine.run(plan, policy, &control, &sink).await;
+    let outcome = engine
+        .run_with_credential(plan, policy, &control, &sink, credential)
+        .await;
     signal_task.abort();
 
     let result = outcome.map_err(|error| anyhow::anyhow!("audit run failed: {error}"))?;

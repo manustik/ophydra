@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---|---|
-| 0.7.x (Phase 6C network runtime foundation; released binaries remain simulation-only) | Yes |
-| 0.6.x | Best effort; upgrade recommended |
-| 0.5.x and earlier | Unsupported |
+| 0.8.x (opt-in live HTTP/SSH mode; simulation default) | Yes |
+| 0.7.x | Best effort; upgrade recommended |
+| 0.6.x and earlier | Unsupported |
 
 ## Reporting a vulnerability
 
@@ -25,9 +25,9 @@ Use GitHub's private vulnerability reporting:
    - impact and realistic attack scenario;
    - any suggested fix or mitigation.
 
-Do not include real credentials, tokens or personal data in reports. Current
-releases are simulation-only; use synthetic examples and fixture values. Do not
-include real target credentials or secrets in a report; use redacted examples.
+Do not include real credentials, tokens or personal data in reports. Simulation
+remains the default; use synthetic examples and fixture values, and never
+include real target credentials or secrets in a report (use redacted examples).
 
 Please give us reasonable time to investigate and release a fix before public
 disclosure. We aim to acknowledge reports within a few working days and agree on
@@ -36,13 +36,12 @@ and release notes unless you prefer to stay anonymous.
 
 ## Scope
 
-Current CLI/package releases are deterministic, in-process simulation tools.
-They perform no outbound network access and handle no real credentials. The
-Phase 6 live mode design (ADR 0010/0011/0014) is accepted; Phase 6C adds the
-unlinked `ophydra-net` TCP runtime crate plus network-mode configuration,
-policy and scheduler enforcement, while TLS/adapters/credentials remain
-pending. Once live mode ships, scope/credential/pacing findings are in scope as
-described below. In scope:
+Ophydra defaults to deterministic, in-process simulation and performs no
+outbound network access unless the operator explicitly runs the opt-in live
+mode. Phase 6D adds verified `rustls` TLS, built-in HTTP/SSH password adapters
+and single-credential CLI execution under ADR 0010/0011/0014; bundled
+dictionaries/credential lists, stealth, lockout evasion and unauthenticated
+probing remain out of scope. In scope:
 
 - bypassing `ScopePolicy` authorization (allowlist/default-deny) or execution
   budgets;
@@ -169,14 +168,16 @@ Out of scope:
   it makes no outbound connections and has no TLS or authentication because it
   is not reachable off-host. ADR 0010 (live authorization/scope gate), ADR 0011
   (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory policy) are
-  accepted as the Phase 6 design; Phase 6B delivered the local lab (`lab/`,
-  synthetic loopback-only Compose services) and Phase 6C delivered the
-  `ExecutionMode::Network` configuration/policy gates, engine scope/pacing/
-  circuit-breaker enforcement and the unlinked `ophydra-net` TCP runtime.
-  No live adapters, TLS code, credential handling or CLI network registration
-  have landed yet; current release binaries remain simulation-only. ADR 0012
-  Stages 2–3 plugins remain Proposed and inactive. Live activation requires
-  each adapter's review, loopback-only tests, `cargo-deny`, MSRV and updated
+  accepted as the Phase 6 design; Phase 6B delivered the local lab (`lab/`),
+  Phase 6C delivered the network mode gates/runtime/pacing/circuit breaker, and
+  Phase 6D delivered verified `rustls` TLS, built-in HTTP/SSH adapters,
+  host-key verification, single-credential CLI input and static adapter
+  registration. Live mode is opt-in and requires `mode = "network"`,
+  `[authorization] confirmed = true`, a non-empty `network_scope`,
+  `--authorized`, and `--user`/`--password-file`; simulation remains the
+  default. Multi-credential streaming/display remains Phase 6E. ADR 0012
+  Stages 2–3 plugins remain Proposed and inactive. Additional adapters require
+  their own review, loopback-only tests, `cargo-deny`, MSRV and updated
   threat-model checks.
 - Pull request CI has no publishing rights: even a tampered CI run cannot
   publish a crate, upload release assets or modify protected release tags.

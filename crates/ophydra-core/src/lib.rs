@@ -7,6 +7,7 @@
 //! and the execution engine share.
 
 pub mod config;
+pub mod credentials;
 pub mod errors;
 pub mod events;
 pub mod ids;

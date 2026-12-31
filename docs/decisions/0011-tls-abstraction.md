@@ -1,16 +1,15 @@
 # ADR 0011: TLS abstraction design
 
-- **Status:** Accepted as the Phase 6 TLS design; `ophydra-net` crate exists from Phase 6C, but `rustls`/TLS integration is pending Phase 6D — current release binaries remain simulation-only
+- **Status:** Accepted and implemented in Phase 6D (`ophydra-net` verified `rustls` TLS); multi-credential streaming remains Phase 6E
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 
 ## Context
 
-Ophydra currently has no network, TLS or database dependency. The brief allows
-evaluating `rustls` when reviewed adapters require transport security. ADR 0010
-now accepts the design for live adapters (implementation pending), so this ADR
-fixes the TLS choices in advance and prevents TLS decisions from being made ad
-hoc inside adapters.
+At the time this decision was drafted Ophydra had no network or TLS
+dependency. ADR 0010 accepts the design for live adapters and this ADR fixes
+the TLS choices in advance, preventing TLS decisions from being made ad hoc
+inside adapters. Phase 6D implements it in `ophydra-net` with `rustls`.
 
 ## Decision
 
@@ -19,8 +18,8 @@ hoc inside adapters.
    platforms in the release matrix.
 2. **Keep TLS out of `ophydra-core`, the engine and the simulator.** Place the
    client abstraction in the dedicated `ophydra-net` crate used by approved
-   live adapters. Default workspace builds and release binaries stay
-   simulation-only until Phase 6 activation.
+   live adapters. Simulation remains the default; TLS is isolated in
+   `ophydra-net` and only exercised by opt-in live mode.
 3. **Explicit cancel-safe client abstraction:** a small surface that accepts a
    server name, validated bytes/stream and deadlines, returning an asynchronous
    stream owned by the attempt future. The engine continues to enforce timeouts
@@ -58,16 +57,19 @@ hoc inside adapters.
 
 ## Consequences
 
-- TLS is not part of the default dependency tree or current release binaries
-  until Phase 6 implements live adapters.
+- `rustls` (with `ring`) is isolated in `ophydra-net`, not in core/engine or
+  the simulator; Ophydra wrapper code remains safe and `unsafe`-free.
 - The abstraction isolates crypto-sensitive code from protocol logic and keeps
   cancellation/timeout guarantees in the engine.
 - Trust store and crypto provider choices are fixed for the MVP: pinned
   `webpki-roots` plus optional `ca_file`, verification always enabled.
 
-## Implementation notes (v0.7.0 — Phase 6C)
+## Implementation notes (v0.7.0 — Phase 6C; v0.8.0 — Phase 6D)
 
-`ophydra-net` was created with the scope-checked resolver and cancel-safe TCP
-connector (`resolve_and_authorize`, `connect_tcp`) and is not linked into the
-CLI. `rustls`, trust-root loading, TLS wrapping and certificate tests remain
-for Phase 6D.
+Phase 6C added the scope-checked resolver and cancel-safe TCP connector.
+Phase 6D adds `connect_tls` with `rustls` 0.23 and the `ring` provider,
+pinned `webpki-roots`, optional per-target PEM `ca_file`, and loopback tests
+using generated test CA/server certificates (including untrusted-CA rejection);
+`rustls` verification is always enabled and no insecure verifier exists.
+`ophydra-net` is linked into the CLI; its first crates.io publication still
+requires a temporary maintainer token (ADR 0014).

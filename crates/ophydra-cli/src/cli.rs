@@ -108,6 +108,12 @@ pub enum Command {
         /// Confirm explicit authorization to execute a network-mode plan.
         #[arg(long)]
         authorized: bool,
+        /// Username for a live authentication check (network mode only).
+        #[arg(long, value_name = "USER")]
+        user: Option<String>,
+        /// File containing the single password for a live check (network mode only).
+        #[arg(long, value_name = "PATH")]
+        password_file: Option<std::path::PathBuf>,
     },
 
     /// Execute the built-in deterministic simulation and show its results.

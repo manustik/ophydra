@@ -393,6 +393,7 @@ impl ConformanceSuite {
             let request = CheckRequest {
                 target: target.clone(),
                 options,
+                credential: None,
             };
             let first = run_check(
                 Arc::clone(&self.adapter),
@@ -486,6 +487,7 @@ impl ConformanceSuite {
             let request = CheckRequest {
                 target: target.clone(),
                 options,
+                credential: None,
             };
             let pending_adapter = Arc::clone(&self.adapter);
             let mut handle =
@@ -641,6 +643,7 @@ fn context_for(adapter: &AdapterId) -> ExecutionContext {
         run_id: AuditRunId::generate(),
         adapter: adapter.clone(),
         mode: ExecutionMode::Laboratory,
+        network_scope: None,
     }
 }
 

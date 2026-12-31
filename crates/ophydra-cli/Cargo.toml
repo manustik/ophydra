@@ -22,6 +22,7 @@ clap_mangen = "0.2"
 ophydra-core.workspace = true
 ophydra-engine.workspace = true
 ophydra-lab.workspace = true
+ophydra-net.workspace = true
 ophydra-report.workspace = true
 ophydra-store.workspace = true
 serde.workspace = true

@@ -22,6 +22,7 @@ fn context(adapter: &SimulatedAuthAdapter) -> ExecutionContext {
         run_id: AuditRunId::generate(),
         adapter: adapter.metadata().id.clone(),
         mode: ExecutionMode::Laboratory,
+        network_scope: None,
     }
 }
 
@@ -29,6 +30,7 @@ fn request(value: Value) -> CheckRequest {
     CheckRequest {
         target: ophydra_core::ids::TargetId::new("lab-target").expect("valid id"),
         options: options(value),
+        credential: None,
     }
 }
 
@@ -186,6 +188,7 @@ async fn invalid_options_return_a_configuration_error_at_check_time() {
             CheckRequest {
                 target: ophydra_core::ids::TargetId::new("lab-target").expect("valid id"),
                 options: AdapterOptions::from_map(map),
+                credential: None,
             },
         )
         .await;

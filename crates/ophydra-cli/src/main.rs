@@ -33,7 +33,20 @@ async fn main() -> ExitCode {
             file,
             no_save,
             authorized,
-        } => commands::run::run(&file, format, no_save, db, authorized).await,
+            user,
+            password_file,
+        } => {
+            commands::run::run(
+                &file,
+                format,
+                no_save,
+                db,
+                authorized,
+                user.as_deref(),
+                password_file.as_deref(),
+            )
+            .await
+        }
         Command::Demo { no_save } => commands::demo::run(format, no_save, db).await,
         Command::History { command } => commands::history::run(&command, format, db),
         Command::Replay { run_id } => commands::replay::run(&run_id, format, db).await,

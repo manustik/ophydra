@@ -10,16 +10,16 @@ authentication security auditing, written in Rust. It is inspired by THC
 Hydra's modular protocol model but is an independent implementation: no Hydra
 code, comments or tests are used.
 
-> **Current release status: simulation-only.** Ophydra runs a deterministic,
-> in-process laboratory. It makes **no outbound network connections**, performs
-> no credential guessing and attempts no real-world authentication. The
-> optional `ophydra serve` command opens a loopback-only, read-only local HTTP
-> listener for the dashboard, API and metrics. The Phase 6 live-mode design
-> (ADR 0010/0011/0014) is accepted and Phase 6C provides the unlinked network
-> runtime foundation, but no live adapter, TLS code or credential engine is
-> linked into releases yet; bundled password dictionaries/credential lists,
-> automatic downloads, lockout-avoidance, stealth and proxy rotation remain
-> excluded.
+> **Current status: simulation by default; opt-in live mode for authorized
+> HTTP/SSH checks.** `demo`, `config validate` and `ophydra serve` remain
+> deterministic/local. Live checks require `mode = "network"`, explicit
+> `[authorization] confirmed = true`, a non-empty `[network_scope]`, CLI
+> `--authorized`, and a runtime credential supplied via `--user` +
+> `--password-file`; the `http` and `ssh` adapters verify TLS/host keys and
+> enforce pacing, lockout circuit breaking and scope. No credential guessing,
+> bundled password dictionaries/credential lists, automatic downloads,
+> lockout-avoidance, stealth or proxy rotation exist. The optional
+> `ophydra serve` command stays loopback-only and read-only.
 
 ## What works today
 
@@ -55,23 +55,28 @@ code, comments or tests are used.
   audit execution over HTTP.
 - Reusable `ophydra-conformance` suite for `ProtocolAdapter` implementations,
   passed by the built-in simulator in CI.
-- **Phase 6 live-mode foundation (Phase 6C delivered; adapters/TLS/credentials
-  pending):** ADR 0010 (authorization/scope gate), ADR 0011 (`rustls` TLS) and
-  ADR 0014 (user-supplied streaming credentials, pacing/lockout safety, static
-  `ophydra-net` crate and local Hydra comparison lab). Current release binaries
-  remain simulation-only until the Phase 6 implementation and adapter reviews
-  land.
+- **Phase 6 live-mode foundation (6C/6D delivered; credential streaming remains
+  6E):** ADR 0010 (authorization/scope gate), ADR 0011 (`rustls` TLS) and
+  ADR 0014 (user-supplied credentials, pacing/lockout safety, static
+  `ophydra-net` crate and local Hydra comparison lab). Phase 6D adds verified
+  TLS, HTTP/SSH adapters, static CLI registration and single-credential runtime
+  input; simulation remains the default.
 - **Phase 6B local test lab (`lab/`):** Docker Compose services for HTTP Basic,
   HTTP form (GET/POST) and SSH with synthetic credentials, loopback-only host
   ports, a smoke script and an optional official `vanhauser/hydra` container for
-  manual comparison; no live Ophydra adapter code yet.
+  manual comparison; used by 6D adapter tests and local manual checks.
 - **Phase 6C network runtime foundation:** `ExecutionMode::Network` gated by
   `[authorization] confirmed = true`, non-empty `[network_scope]` and CLI
   `--authorized`; engine mode/scope validation and per-endpoint pacing/
   rate-limit circuit breaker; `ophydra-net` crate with scope-checked resolution
-  and cancel-safe TCP connect. The crate is not linked into the CLI binary yet;
-  live adapters/TLS/credentials remain Phase 6D–6E work and current releases
-  stay simulation-only.
+  and cancel-safe TCP connect.
+- **Phase 6D live adapters (opt-in):** `ophydra-net` adds verified `rustls` TLS
+  (`webpki-roots` + optional `ca_file`), the `http` adapter (Basic + Form
+  GET/POST over HTTP/HTTPS) and the `ssh` adapter (password auth, pure-Rust
+  `russh`, required host-key verification via known_hosts/fingerprint). Both
+  are statically registered in the CLI; `run --user <USER> --password-file
+  <PATH>` supplies one runtime credential (never persisted/printed in output).
+  Multi-credential streaming sources and `--show-credentials` land in Phase 6E.
 - Unit, integration, property-based and CLI end-to-end tests, JSON schema
   contract tests, cargo-fuzz targets, Criterion benchmarks, MSRV and coverage
   CI jobs.
@@ -94,6 +99,10 @@ cargo run -p ophydra-cli -- config validate examples/lab.toml
 
 # Execute a validated laboratory configuration (saved to local history)
 cargo run -p ophydra-cli -- run examples/lab.toml
+
+# Optional live mode against the local synthetic HTTP lab (see lab/README.md)
+# cargo run -p ophydra-cli -- run examples/network-http-lab.toml \
+#   --authorized --user labuser --password-file /path/to/password.txt
 
 # Run the deterministic simulation demo
 cargo run -p ophydra-cli -- demo
@@ -153,7 +162,7 @@ summary: total=7 passed=1 failed=1 inconclusive=4 skipped=1 not_applicable=0
 | `ophydra --help` | Usage, options and exit codes. |
 | `ophydra version` | Version, commit, target triple and build profile. |
 | `ophydra config validate <FILE>` | Strict TOML validation: syntax, schema, policy authorization and adapter options. No execution. |
-| `ophydra run <FILE>` | Validates and executes a configuration through the engine and saves it to history; gated network mode requires `--authorized` and a registered live adapter. |
+| `ophydra run <FILE>` | Validates and executes a configuration through the engine and saves it to history. Network mode requires `--authorized`; live `http`/`ssh` checks require a single credential via `--user <USER> --password-file <PATH>` (file contains one password, never argv). |
 | `ophydra demo` | Built-in deterministic simulation across every scenario, saved to history. |
 | `ophydra history list [--limit N]` | List recent stored runs (human table or JSON). |
 | `ophydra history show <RUN_ID>` | Show one stored run, including its result and replayable configuration snapshot. |
@@ -224,8 +233,8 @@ Tagged releases (`v*`) are built from the tagged commit by
 explicit target allowlist, an execution budget and seven synthetic targets.
 The schema rejects unknown fields and accepts `laboratory` (default) and gated
 `network` mode; network mode requires `[authorization] confirmed = true`, a
-non-empty `[network_scope]`, `--authorized`, and a live adapter (not yet linked
-into the CLI). See
+non-empty `[network_scope]`, `--authorized`, a live adapter (`http` or `ssh`)
+and a runtime credential (`--user` + `--password-file`). See
 [`docs/architecture.md`](docs/architecture.md#configuration-model) for the
 full schema and validation order.
 
@@ -260,7 +269,7 @@ ophydra/
     ├── ophydra-conformance/   reusable ProtocolAdapter conformance suite
     ├── ophydra-report/        JSON, CSV and self-contained HTML report renderers
     ├── ophydra-store/         versioned SQLite audit history and migrations
-    ├── ophydra-net/           Phase 6C network runtime (unlinked from CLI; publish = false)
+    ├── ophydra-net/           network runtime + HTTP/SSH adapters (publish = false pending first publish)
     └── ophydra-cli/           `ophydra` binary, commands, output, tests
 ```
 
@@ -270,12 +279,14 @@ is accepted and implemented in v0.5.0. ADR 0013 (loopback-only, read-only local
 API/dashboard/metrics) is accepted and implemented in v0.6.0. The Phase 6 live
 mode decisions are accepted as design only: ADR 0010 (authorization/scope gate),
 ADR 0011 (`rustls` TLS) and ADR 0014 (credential, pacing and laboratory
-policy). Phase 6C implements the network-mode config/policy gates, engine
-scope/pacing/circuit-breaker enforcement and the unlinked `ophydra-net` TCP
-runtime; no live adapter, TLS code, credential handling or CLI network
-registration is implemented yet. ADR 0012 Stages 2–3 (manifest discovery,
-out-of-process plugins, optional WASM) remain **Proposed** and inactive; dynamic
-plugin loading is rejected.
+policy). Phase 6C implemented the network-mode config/policy gates, engine
+scope/pacing/circuit-breaker enforcement and the TCP runtime; Phase 6D adds
+verified `rustls` TLS, the HTTP/SSH adapters, static CLI registration and
+single-credential runtime input. Multi-credential streaming sources and full
+credential display/redaction UX remain Phase 6E; `ophydra-net` stays
+`publish = false` until its first crates.io publication. ADR 0012 Stages 2–3
+(manifest discovery, out-of-process plugins, optional WASM) remain **Proposed**
+and inactive; dynamic plugin loading is rejected.
 
 ## Development
 
@@ -334,17 +345,18 @@ Apache-2.0 licensing rationale (ADR 0002).
 
 ## Safety boundaries
 
-Current releases remain simulation-only. The accepted Phase 6 design allows
+Simulation remains the default mode. The accepted Phase 6 design allows
 explicit, authorized, rate-limited live verification with user-supplied
 credentials only under `mode = "network"` + `[authorization] confirmed = true` +
 non-empty `[network_scope]` + `--authorized`, with static adapters in
-`ophydra-net`, `rustls`, pure-Rust SSH and a loopback/isolated comparison lab.
-Bundled credential lists/dictionaries, automatic downloads, lockout evasion,
-stealth, proxy rotation, dynamic plugins and unauthenticated probing remain
-excluded. The local API/dashboard added in v0.6.0 is loopback-only, read-only,
-unauthenticated and TLS-free by design; remote access, write endpoints or audit
-execution over HTTP require a separate security review, threat-model update
-and ADR. See [`docs/threat-model.md`](docs/threat-model.md).
+`ophydra-net` (HTTP/SSH), verified `rustls` TLS, pure-Rust SSH host-key checks
+and a loopback/isolated comparison lab. Bundled credential lists/dictionaries,
+automatic downloads, lockout evasion, stealth, proxy rotation, dynamic plugins
+and unauthenticated probing remain excluded. The local API/dashboard added in
+v0.6.0 is loopback-only, read-only, unauthenticated and TLS-free by design;
+remote access, write endpoints or audit execution over HTTP require a separate
+security review, threat-model update and ADR. See
+[`docs/threat-model.md`](docs/threat-model.md).
 
 ## License
 

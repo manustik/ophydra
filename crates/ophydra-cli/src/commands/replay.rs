@@ -57,6 +57,7 @@ pub async fn run(
         registry,
         &compiled.plan,
         &compiled.policy,
+        None,
         format,
         None,
         Some(persist),

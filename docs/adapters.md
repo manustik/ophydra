@@ -9,9 +9,10 @@ maintainer approval.
 
 Live protocol adapters (any adapter that performs network access or touches
 real services) are **not** permitted by this guide. ADR 0010/0011/0014 are
-accepted as the Phase 6 design, but live implementation is pending and each
-live adapter still requires its own review under ADR 0010 and the `ophydra-net`
-crate boundary. Current releases remain simulation-only.
+accepted; Phase 6D provides the built-in reviewed `http` and `ssh` adapters in
+`ophydra-net`. External adapter crates remain simulated-only, and additional
+live adapters still require their own review under ADR 0010 and the
+`ophydra-net` crate boundary.
 
 A complete compiling example lives in
 [`examples/custom-adapter/`](../examples/custom-adapter) (workspace member,
@@ -46,8 +47,9 @@ Requirements:
 - Rust edition 2024 and current MSRV (see `Cargo.toml` of Ophydra).
 - Keep external adapters covered by this guide **simulated and in-process**
   (`simulated = true`, `network_access = false`, `transport = in_process`).
-  Live adapters are built-in static adapters in `ophydra-net` after their
-  adapter-specific review under ADR 0010/0011/0014.
+  Live adapters are built-in static adapters in `ophydra-net` (currently
+  `http` and `ssh`) after their adapter-specific review under
+  ADR 0010/0011/0014.
 
 ## 2. Implement the contract
 
@@ -224,9 +226,10 @@ out-of-process plugins are explicitly out of scope for Stage 1.
 - Before sharing an adapter outside your team: run `cargo fmt --check`,
   `cargo clippy -- -D warnings`, `cargo test`, the conformance suite, and a
   security review of option parsing, error messages and redaction.
-- **Live adapters:** stop. Network access, TLS, credentials or real-service
-  interaction are governed by the accepted Phase 6 design (ADR 0010
-  authorization/scope gate, ADR 0011 `rustls`, ADR 0014 credentials/pacing/lab),
-  are implemented only in the static `ophydra-net` crate and still require an
-  accepted adapter-specific review, updated threat model and loopback/lab tests
-  before activation. External adapter crates remain simulated-only.
+- **Live adapters:** stop for external crates. Network access, TLS, credentials
+  or real-service interaction are governed by the accepted Phase 6 design (ADR
+  0010 authorization/scope gate, ADR 0011 `rustls`, ADR 0014
+  credentials/pacing/lab), are implemented only in the built-in static
+  `ophydra-net` crate (`http`/`ssh` in 6D), and still require an accepted
+  adapter-specific review, updated threat model and loopback/lab tests before
+  activation of any new adapter. External adapter crates remain simulated-only.

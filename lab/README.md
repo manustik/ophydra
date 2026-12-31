@@ -70,6 +70,33 @@ curl -s -X POST http://127.0.0.1:8080/login \
   -d 'username=labuser&password=labpass'
 ```
 
+### Ophydra live commands (Phase 6D single credential)
+
+Fetch a single synthetic password into a temporary file (never passed on the
+command line) and run the example HTTP Basic configuration:
+
+```bash
+printf 'labpass\n' > /tmp/ophydra-lab-password
+cargo run -p ophydra-cli -- run examples/network-http-lab.toml \
+  --authorized --user labuser --password-file /tmp/ophydra-lab-password
+```
+
+For form POST, use an `http` target with `mode = "form_post"`, `path = "/login"`,
+and `failure_text = "Login failed"` (GET form uses `mode = "form_get"`).
+
+For SSH, first obtain the container's host-key fingerprint from the loopback
+port (`ssh-keyscan`/`ssh-keygen` if installed, or your SSH tooling), then use an
+`ssh` target with `host = "127.0.0.1"`, `port = 2222`, and either
+`server_fingerprint = "SHA256:..."` or `known_hosts_file = "/path/to/known_hosts"`:
+
+```bash
+# Example with a host-key fingerprint captured from the local container:
+# ssh-keyscan -p 2222 127.0.0.1 | ssh-keygen -lf -
+```
+
+Never disable host-key verification; use a temporary `known_hosts` file or
+fingerprint for the synthetic lab key.
+
 ### THC Hydra comparison commands
 
 Run Hydra from the official container inside the Compose network (service

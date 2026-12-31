@@ -64,6 +64,12 @@ pub enum EngineError {
         /// Target missing an endpoint.
         target: TargetId,
     },
+    /// A live authentication adapter requires a runtime credential.
+    #[error("adapter `{adapter}` requires a runtime credential")]
+    CredentialRequired {
+        /// Adapter that requires a credential.
+        adapter: AdapterId,
+    },
     /// An internal lifecycle transition was rejected.
     #[error(transparent)]
     State(#[from] InvalidTransition),
@@ -78,7 +84,8 @@ impl EngineError {
             | Self::AdapterConfig { .. }
             | Self::UnsupportedInterfaceVersion { .. }
             | Self::AdapterModeMismatch { .. }
-            | Self::NetworkTargetMissing { .. } => ErrorCategory::Configuration,
+            | Self::NetworkTargetMissing { .. }
+            | Self::CredentialRequired { .. } => ErrorCategory::Configuration,
             Self::Policy(_) => ErrorCategory::PolicyDenied,
             Self::State(_) => ErrorCategory::Internal,
         }
@@ -94,6 +101,7 @@ impl EngineError {
             | Self::UnsupportedInterfaceVersion { .. }
             | Self::AdapterModeMismatch { .. }
             | Self::NetworkTargetMissing { .. }
+            | Self::CredentialRequired { .. }
             | Self::State(_) => Component::Engine,
         }
     }

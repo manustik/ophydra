@@ -1,0 +1,43 @@
+# Ophydra local network-mode example (Phase 6D).
+#
+# Targets the synthetic HTTP lab (`lab/compose.yaml`) on 127.0.0.1:8080.
+# Requires:
+#   ophydra run examples/network-http-lab.toml --authorized \
+#     --user labuser --password-file <file containing "labpass">
+#
+# Only use this against the local lab or systems you are explicitly authorized
+# to test. The configuration contains no credentials.
+
+version = 1
+adapter = "http"
+
+[policy]
+mode = "network"
+allowed_targets = ["lab-http"]
+
+[authorization]
+confirmed = true
+reference = "SYNTHETIC-LAB-ONLY"
+
+[network_scope]
+min_interval_ms = 1000
+
+[[network_scope.grants]]
+host = "127.0.0.1"
+ports = ["8080"]
+transports = ["tcp"]
+
+[budget]
+max_attempts = 1
+max_concurrency = 1
+attempt_timeout_ms = 2000
+run_timeout_ms = 5000
+
+[[targets]]
+id = "lab-http"
+label = "Local synthetic HTTP Basic endpoint"
+[targets.options]
+host = "127.0.0.1"
+port = 8080
+mode = "basic"
+path = "/basic"

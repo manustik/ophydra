@@ -10,13 +10,14 @@ all other commands remain offline.
 
 On 2026-12-31 the maintainer accepted the Phase 6 live-mode design in ADR 0010
 (authorization/scope gate), ADR 0011 (`rustls` TLS) and ADR 0014 (credential,
-pacing and laboratory policy). **Phase 6C** landed the `ExecutionMode::Network`
-configuration/policy gates, engine scope enforcement, per-endpoint pacing and
-rate-limit circuit breaker, and the `ophydra-net` TCP runtime crate (not linked
-into the CLI binary). **No live adapter, TLS code, credential engine or CLI
-network execution exists yet**; releases remain simulation-only until the
-remaining Phase 6 gates and adapter reviews are completed. The assets worth
-protecting are:
+pacing and laboratory policy). **Phase 6C** landed the network-mode
+configuration/policy gates, engine scope/pacing/circuit-breaker enforcement
+and TCP runtime; **Phase 6D** adds verified `rustls` TLS, built-in `http` and
+`ssh` password adapters, single-credential runtime input (`--user` +
+`--password-file`) and static CLI registration. Live mode is opt-in and
+requires explicit authorization/scope/credential; simulation remains the
+default. Multi-credential streaming sources and `--show-credentials` remain
+Phase 6E. The assets worth protecting are:
 
 - integrity of the policy/authorization decision and scope allowlist;
 - confidentiality of credential material, credential files and any real target
@@ -42,8 +43,8 @@ protecting are:
 | CLI → SQLite history | Configuration snapshots, results, run ids | Versioned migrations (`PRAGMA user_version`), fail-closed on newer schemas, foreign keys, busy timeout, typed decode errors; replay re-validates snapshots through the normal compiler/policy/adapter checks. |
 | Stored result → reports | Target ids, details, outcomes | HTML escaping and restrictive CSP; CSV quoting and formula-injection neutralization; no scripts or external resources in HTML. |
 | Local browser/client → `ophydra serve` | HTTP requests, `Host` header, query strings, path segments | Loopback-only bind enforced before opening the database/socket; `Host` allowlist (`localhost`, `127.0.0.1`, `[::1]` with matching port); no CORS; read-only GET routes; bounded `limit` (1–200), non-negative integer `offset`, status/source allowlist filters and rejected unknown/duplicate query parameters; JSON errors without internal details; security headers on every response; HTML dashboard escapes all dynamic values and has no scripts/external resources. |
-| Credential input → CLI (Phase 6E, pending) | User-supplied credential files/stdin/pairs | Password not passed via argv by default; streaming lazy product with bounded memory; `SecretString`/redaction; never persisted or logged; opt-in ephemeral `--show-credentials` only. |
-| CLI/engine → authorized network targets (Phase 6C runtime present, not linked into CLI) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with implemented `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves and connects only scope-authorized endpoints. `rustls` verification/optional `ca_file` and live adapters remain Phase 6D; no plugins. |
+| Credential input → CLI (Phase 6D single credential; streaming in 6E) | User-supplied `--user` string and `--password-file` | Password only via file/stdin (not argv); file must contain one password in 6D; `Credential` redacts `Debug`/`Display`, is non-serializable and never persisted/logged; runtime injection via `CheckRequest.credential`; adapter details never include it. |
+| CLI/engine → authorized network targets (Phase 6C/6D delivered) | Remote service banners, certificates, protocol responses | `mode = "network"` + `confirmed = true` + non-empty `network_scope` + `--authorized`; policy/compiler/engine reject lab/network mode mismatches, missing endpoints, missing credentials and out-of-scope endpoints and revalidate scope before every attempt; scheduler serializes per endpoint with `min_interval_ms` pacing and rate-limit circuit breaker; `ophydra-net` resolves/connects only scope-authorized endpoints; `rustls` verification always enabled with pinned `webpki-roots`/optional `ca_file`; SSH verifies host keys via known_hosts/fingerprint; no plugins. |
 | Live lab/benchmark → targets (Phase 6B delivered) | Synthetic credentials, local containers | `lab/` Compose services bind host ports to `127.0.0.1`; HTTP server suppresses request logging (GET-form credentials stay out of logs); SSH permits only two synthetic users; standard images only; official Hydra container is an optional profile on the Compose network; no AGPL/GPL code copied; no external targets in CI. |
 | Build → runtime | Crate dependencies | `Cargo.lock`, `cargo-deny` (advisories, licenses, bans, sources), `cargo-audit` evaluation in CI. |
 
@@ -62,11 +63,11 @@ protecting are:
   reject lab/network mode mismatches, missing endpoints and out-of-scope
   endpoints. The scheduler revalidates scope before each attempt and
   `ophydra-net` connects only resolved addresses from authorized endpoints.
-- **Residual risk:** current CLI binaries register only the simulator, so no
-  live endpoint can execute yet; TLS certificate validation (`rustls`) and
-  protocol-specific adapters remain Phase 6D work and must be reviewed before
-  activation. Operator authorization confirmation is not proof of legal
-  permission.
+- **Residual risk:** live `http`/`ssh` adapters are opt-in and require explicit
+  flags/scope/credential, but an operator with valid machine access can still
+  run them; authorization confirmation is not proof of legal permission. Live
+  checks accept one credential in 6D; multi-credential streaming/display and
+  further protocol adapters remain future reviewed work.
 
 ### Unbounded resource consumption
 
@@ -241,16 +242,18 @@ TLS code.
   (Phase 6D adapters must classify lockout/rate-limit responses as
   `rate_limited`); low `min_interval_ms` values are intended only for local
   lab/benchmark use.
-- **Phase 6C status:** runtime/scope/pacing/breaker pieces above are implemented
-  and covered by loopback/budget tests; TLS, credential handling, protocol
-  adapters and CLI registration remain pending.
+- **Phase 6C/6D status:** runtime/scope/pacing/breaker, TLS verification,
+  HTTP Basic/Form and SSH password adapters, host-key verification and
+  single-credential CLI input are implemented and covered by loopback/budget
+  tests. Multi-credential streaming/display UX remains Phase 6E.
 - **Threat:** TLS misconfiguration or a vulnerable crypto/SSH dependency
   exposes credentials or breaks cross-platform builds.
 - **Mitigation:** `ophydra-net` uses `rustls` with verification always enabled,
   pinned `webpki-roots` and optional per-target `ca_file` for lab/private CAs;
-  no insecure verifier or accept-any flag; SSH uses a pure-Rust client crate
-  under dependency review; `cargo deny`, MSRV 1.89 and negative certificate
-  tests apply. Core/engine/simulator remain free of network/TLS dependencies.
+  no insecure verifier or accept-any flag; SSH uses pure-Rust `russh` with
+  required known_hosts/fingerprint host-key verification; `cargo deny`, MSRV
+  1.89, local TLS CA/negative-certificate tests and local SSH server tests
+  apply. Core/engine/simulator remain free of network/TLS dependencies.
 - **Threat:** hostile or misleading service responses cause false `passed`/
   `failed` results or parser crashes.
 - **Mitigation:** each live adapter requires a reviewed response-classification
@@ -260,9 +263,10 @@ TLS code.
 - **Threat:** comparison lab or CI accidentally contacts real targets or
   copies AGPL/GPL code.
 - **Mitigation:** `lab/` Compose services bind loopback or an isolated network
-  with synthetic credentials; CI uses deterministic loopback mocks; Hydra is
-  invoked only as an external process/container for manual benchmarks; no
-  Hydra (AGPL-3.0) or Legba (GPL-3.0) code/config/fixtures are copied.
+  with synthetic credentials; CI uses deterministic loopback mocks (Rust mock
+  HTTP/TLS/SSH servers); Hydra is invoked only as an external process/container
+  for manual benchmarks; no Hydra (AGPL-3.0) or Legba (GPL-3.0)
+  code/config/fixtures are copied.
 
 ### Supply chain
 
@@ -293,20 +297,22 @@ TLS code.
 ## Future review triggers
 
 A new threat-model review and explicit maintainer decision are required before:
-landing live TLS/adapters or linking `ophydra-net` into release binaries,
-activating each live adapter/release, changing the credential model (for example
-adding transformations or more credential sources), relaxing pacing/lockout
-limits, changing trust-store/`rustls` choices, exposing the API/dashboard beyond
-loopback, adding write/execution API endpoints, supporting dynamic plugins, or
-changing `ExecutionMode`. ADR 0010, ADR 0011 and ADR 0014 are accepted designs;
-Phase 6C implements the runtime/config/scope/pacing/breaker foundation, while
-TLS, credential handling and protocol adapters remain pending. ADR 0012 Stages
-2–3 (manifest discovery, out-of-process plugins, optional WASM) remain
-**Proposed** and inactive. ADR 0013 is implemented as the loopback-only,
-read-only local API/dashboard/metrics described above and does not add outbound
-network access or audit execution over HTTP.
+activating additional live adapters/releases, changing the credential model
+(for example adding transformations or more credential sources), relaxing
+pacing/lockout limits, changing trust-store/`rustls` choices, exposing the
+API/dashboard beyond loopback, adding write/execution API endpoints,
+supporting dynamic plugins, or changing `ExecutionMode`. ADR 0010, ADR 0011
+and ADR 0014 are accepted; Phase 6C/6D implement the runtime/config/scope/
+pacing/breaker foundation, verified TLS, wave-1 HTTP/SSH adapters and
+single-credential runtime input; multi-credential streaming/display remains
+Phase 6E. ADR 0012 Stages 2–3 (manifest discovery, out-of-process plugins,
+optional WASM) remain **Proposed** and inactive. ADR 0013 is implemented as the
+loopback-only, read-only local API/dashboard/metrics described above and does
+not add outbound network access or audit execution over HTTP.
 
 Persistence was added in v0.3.0 with the controls above (synthetic data only,
 versioned schema, re-validated replay, escaped reports); live runs may be
 persisted only with redacted configuration/findings and no replay in the MVP.
-No current release stores real credentials.
+Live runs in 6D contain no credential in the config snapshot because credentials
+are supplied only through CLI `--user`/`--password-file`; `--show-credentials`
+and additional redaction UX remain Phase 6E.

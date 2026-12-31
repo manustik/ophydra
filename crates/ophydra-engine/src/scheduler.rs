@@ -15,6 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ophydra_core::credentials::Credential;
 use ophydra_core::errors::{AdapterError, ErrorCategory};
 use ophydra_core::events::{AuditEvent, Component, EventKind, EventSink};
 use ophydra_core::ids::AuditRunId;
@@ -71,6 +72,7 @@ pub(crate) async fn execute_attempts(
     targets: &[TargetDescriptor],
     budget: ExecutionBudget,
     network: Option<NetworkExecution<'_>>,
+    credential: Option<Credential>,
     cancellation: CancellationToken,
     sink: &dyn EventSink,
 ) -> (Vec<AuditFinding>, Termination) {
@@ -113,6 +115,7 @@ pub(crate) async fn execute_attempts(
                         targets,
                         index,
                         budget.attempt_timeout(),
+                        credential.as_ref(),
                         &run_token,
                         sink,
                         &mut join_set,
@@ -178,6 +181,7 @@ pub(crate) async fn execute_attempts(
                     targets,
                     index,
                     budget.attempt_timeout(),
+                    credential.as_ref(),
                     &run_token,
                     sink,
                     &mut join_set,
@@ -343,6 +347,7 @@ fn launch_attempt(
     targets: &[TargetDescriptor],
     index: usize,
     attempt_timeout: Duration,
+    credential: Option<&Credential>,
     run_token: &CancellationToken,
     sink: &dyn EventSink,
     join_set: &mut JoinSet<(usize, AttemptCompletion)>,
@@ -368,6 +373,7 @@ fn launch_attempt(
     let request = CheckRequest {
         target: target.id.clone(),
         options: target.options.clone(),
+        credential: credential.cloned(),
     };
     let handle = join_set.spawn(async move {
         let completion = run_attempt(

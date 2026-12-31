@@ -1,6 +1,6 @@
 # ADR 0010: Live adapter security and authorization review gate
 
-- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the config/policy/engine/scheduler foundation — live adapters remain pending and current release binaries remain simulation-only
+- **Status:** Accepted as the Phase 6 security and authorization design; Phase 6C delivered the foundation and Phase 6D delivered the reviewed wave-1 `http`/`ssh` adapters with static CLI registration — multi-credential streaming remains Phase 6E
 - **Date:** 2026-12-30 (decision package closed 2026-12-31)
 - **Phase:** 2 (Protocol architecture) / 6 (Live auditing)
 - **v0.4.0 note:** the inert default-deny network scope data model (`HostPattern`,
@@ -189,8 +189,8 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
 
 ## Consequences
 
-- Current releases remain simulation-only until Phase 6 implementation lands;
-  nothing in this ADR alone changes runtime behaviour.
+- Simulation remains the default; Phase 6C/6D implement opt-in network mode and
+  reviewed wave-1 adapters. Each additional adapter still requires review.
 - Live work has explicit, public, reviewable criteria and cannot land
   silently through a normal pull request.
 - The brief is explicitly amended to allow user-supplied credentials under
@@ -217,5 +217,21 @@ TLS follows ADR 0011: `rustls`, verification always enabled, optional per-target
   opens a per-endpoint circuit breaker on `ErrorCategory::RateLimited`.
 - CLI `run` requires `--authorized` for network mode; `config validate` checks
   mode/endpoint compatibility without connecting; replay of network runs is
-  rejected. No live adapter is registered in CLI binaries yet and
-  `ophydra-net` is not linked into them.
+  rejected. Phase 6D (below) then adds the reviewed wave-1 adapters and
+  static CLI registration.
+
+## Implementation notes (v0.8.0 — Phase 6D wave 1)
+
+- `ophydra-net` adds verified `rustls` TLS (`webpki-roots` + optional `ca_file`)
+  and the built-in `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh` (password
+  auth with required host-key verification via known_hosts/fingerprint)
+  adapters; both declare live metadata, require a runtime credential and are
+  statically registered in `ophydra-cli`.
+- `Credential` in `ophydra-core::credentials` is non-serializable and redacts
+  `Debug`/`Display`; `CheckRequest.credential`, `ExecutionContext.network_scope`,
+  `ProtocolAdapter::requires_credential`, `Engine::run_with_credential` and
+  `EngineError::CredentialRequired` wire runtime credentials without persisting
+  them.
+- CLI `run --user <USER> --password-file <PATH>` supplies one credential for
+  network mode; password-file lists/streaming and `--show-credentials` remain
+  Phase 6E.

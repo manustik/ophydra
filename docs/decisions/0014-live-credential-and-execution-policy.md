@@ -1,6 +1,6 @@
 # ADR 0014: Live credential, pacing and laboratory policy
 
-- **Status:** Accepted decision package for Phase 6 — Phase 6C foundation (runtime, pacing, circuit breaker, network gates) delivered in v0.7.0; credentials/adapters/TLS remain pending and current release binaries remain simulation-only
+- **Status:** Accepted decision package for Phase 6 — Phase 6C foundation (runtime, pacing, breaker, gates) delivered in v0.7.0; Phase 6D (TLS, HTTP/SSH adapters, single-credential runtime input) delivered in v0.8.0; streaming multi-credential UX remains Phase 6E
 - **Date:** 2026-12-31
 - **Phase:** 6 (Live auditing)
 
@@ -147,19 +147,24 @@ Follow ADR 0010:
    connect, `ExecutionMode::Network`, authorization/scope config gates, engine
    mode/scope validation, per-endpoint pacing and `rate_limited` circuit
    breaker.
-4. **6D — First adapters:** HTTP (Basic/Form GET/POST) and SSH with
-   conformance, local tests and classification review.
+4. **6D — First adapters** (delivered in v0.8.0): `rustls` TLS, HTTP
+   (Basic/Form GET/POST) and SSH (password + host-key verification), local
+   loopback tests and classification review; single-credential
+   `--user`/`--password-file` runtime input.
 5. **6E — Credential engine and CLI:** streaming credential sources, `run`
-   network config/`--authorized`, redaction, `--show-credentials`, output and
-   history behavior.
+   network config/`--authorized` (delivered partly in 6D), multi-credential
+   files/product, redaction, `--show-credentials`, output and history behavior.
+   *v0.8.0 note:* 6D adds `--user` + single-password-file runtime input;
+   streaming lists/pairs remain 6E.
 6. **6F — Hardening and benchmark:** lockout tests, fuzzing, `cargo deny`,
    lab benchmark vs Hydra, threat-model review and release activation.
 
 ## Consequences
 
-- The project is no longer strictly "simulation-only" as a design goal, but
-  **current releases remain simulation-only until Phase 6 implementation and
-  activation**.
+- The project is no longer strictly "simulation-only" as a design goal;
+  simulation remains the default and live mode is opt-in under the explicit
+  gates in 6C/6D. Multi-credential streaming/display UX and further adapters
+  remain pending.
 - Live mode is opt-in at runtime and requires explicit authorization, scope and
   credentials; it cannot be triggered by the local API or by default.
 - Credential handling, pacing, persistence and benchmark practices are fixed

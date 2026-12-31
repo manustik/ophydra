@@ -40,9 +40,10 @@ Pure domain layer. Dependencies: `serde`, `serde_json`, `thiserror`,
 | `models` | `AuditPlan`, `TargetDescriptor`, `TargetLabel`, `AdapterOptions`, `CheckOutcome`, `AuditFinding`, `ResultSummary`, `AuditResult`, `ExecutionBudget`, `ExecutionMode`, `AdapterMetadata`, `AdapterCapabilities`, `ExecutionContext`. |
 | `errors` | `ErrorCategory` and sanitized `AdapterError`. |
 | `state` | `ExecutionStatus`, `InvalidTransition`, `StateTracker`. |
-| `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`; attaches a default-deny inert `NetworkScope`. |
-| `scope` | Inert policy-v2 network scope model: validated `HostPattern` (exact DNS, constrained `*.suffix`, IP, CIDR), `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, default-deny `NetworkScope::authorize` and optional `min_interval_ms`. No network code consumes it. |
-| `config` | Strict TOML-shaped `AuditConfig` schema, `ConfigIssue`, `compile()`. |
+| `policy` | `ScopePolicy`, `AuthorizedPlan`, `PolicyViolation`; default-deny allowlist + network-mode authorization/scope gates, carried into `AuthorizedPlan`. |
+| `scope` | Policy-v2 network scope model: validated `HostPattern` (exact DNS, constrained `*.suffix`, IP, CIDR), `IpCidr`, `PortRange`, `NetworkTransport`, `NetworkGrant`, `NetworkTarget`, default-deny `NetworkScope::authorize`/`authorize_target` and validated `min_interval_ms`. Consumed by policy, engine and `ophydra-net`. |
+| `credentials` | `Credential` (redacted `Debug`/`Display`, non-serializable runtime username/password pair). |
+| `config` | Strict TOML-shaped `AuditConfig` schema (`[authorization]`, `[network_scope]`), `ConfigIssue`, `compile()`. |
 | `redaction` | `SecretString`, `is_sensitive_key`, `sanitize_text`, `sanitize_metadata`. |
 | `events` | `AuditEvent`, `EventKind`, `Component`, `EventSink`, `CollectingSink`, `NullEventSink`. |
 | `traits` | `ProtocolAdapter`, `CheckRequest`, `CheckResponse`, `CheckObservation`. |
@@ -99,15 +100,26 @@ Orchestration over Tokio.
   findings. Findings are finalized in target order.
 - `RunControl`: clonable cancellation handle.
 
-### `ophydra-net` (Phase 6C)
+### `ophydra-net` (Phase 6C/6D)
 
-Live network runtime isolated from the core and engine. It provides
-scope-checked resolution (`resolve_and_authorize`) and a cancel-safe TCP
-connector (`connect_tcp`) with overall timeout, typed sanitized errors and
-`NetworkRuntimeError::to_adapter_error` mapping. It depends only on
-`ophydra-core`, `thiserror` and Tokio `net`; TLS and live protocol adapters
-arrive in Phase 6D. The crate is currently `publish = false` and is **not
-linked into the CLI binary** (which still registers only the simulator).
+Live network runtime and built-in adapters isolated from the core and engine.
+It provides:
+
+- scope-checked resolution (`resolve_and_authorize`) and cancel-safe TCP
+  (`connect_tcp`) / verified TLS (`connect_tls`) connectors with overall
+  timeouts and sanitized `NetworkRuntimeError::to_adapter_error` mapping;
+- `rustls` TLS with `ring` provider, pinned `webpki-roots` and optional
+  per-target `ca_file` (PEM); verification is always enabled;
+- `HttpAdapter` (`http`: Basic + Form GET/POST, HTTP/HTTPS, strict options,
+  bounded HTTP/1.1 response parsing, rate-limit/status classification);
+- `SshAdapter` (`ssh`: pure-Rust `russh` password auth, required host-key
+  verification via `known_hosts_file` and/or `server_fingerprint`, scope-checked
+  TCP connect).
+
+Both adapters require a runtime `Credential`, declare `network_access = true`
+and are statically registered in `ophydra-cli` alongside the simulator. The
+crate remains `publish = false` until its first crates.io publication (temporary
+publish token per ADR 0014).
 
 ### `ophydra-conformance`
 
@@ -237,29 +249,30 @@ rendered from the stored `AuditResult` without re-executing anything.
   `UnsupportedInterfaceVersion` before policy evaluation/scheduling, and the
   conformance suite enforces the metadata invariants. Lifecycle hooks remain
   unchanged (stateless `validate_config` + one `check` per attempt).
-- **Inert policy v2 network scope:** `ophydra-core::scope` implements validated
-  host/port/transport grants and default-deny authorization for policy v2.
-  `ScopePolicy` defaults to `NetworkScope::deny_all()` and can attach an
-  explicit scope with `with_network_scope`. No network code consumes it yet.
+- **Policy v2 network scope:** `ophydra-core::scope` implements validated
+  host/port/transport grants, `NetworkTarget`, default-deny authorization and
+  `min_interval_ms`; consumed by policy, engine and `ophydra-net`.
 - **ADR 0012 Stage 1 (static external adapters): accepted and implemented in
   v0.5.0.** `docs/adapters.md` documents the author workflow; the published
   `ophydra-conformance` crate is the author kit; `examples/custom-adapter` is a
   non-published workspace example proving an external crate can implement the
   contract, pass conformance and register statically through
   `ophydra_engine::AdapterRegistry` without changing core or engine. The default
-  `ophydra` CLI still links only the built-in simulator.
+  `ophydra` CLI links the simulator plus the built-in reviewed `http`/`ssh`
+  adapters from `ophydra-net`.
 - **ADR 0013 (local operational API): accepted and implemented in v0.6.0,
   extended in v0.6.1.** Loopback-only, read-only HTTP dashboard/API/metrics in
   `ophydra-cli`; no remote access, TLS, write endpoints or audit execution over
   HTTP.
-- **ADR 0010/0011/0014 (Phase 6 live mode): accepted as design on 2026-12-31;
-  implementation pending.** No live adapter, outbound network/TLS code,
-  credential handling or `ophydra-net` crate is in the build yet.
+- **ADR 0010/0011/0014 (Phase 6 live mode): accepted; Phase 6C foundation and
+  Phase 6D HTTP/SSH adapters implemented.** TLS, single-credential runtime
+  input and static CLI registration are present; multi-credential streaming
+  sources and `--show-credentials` remain Phase 6E.
 - **Still Proposed, not implemented or active:** ADR 0012 Stages 2–3
   (manifest-based plugin discovery, signing, out-of-process plugins, optional
   WASM; dynamic library loading rejected).
 
-#### Phase 6 live architecture (Phase 6C delivered; 6D–6F pending)
+#### Phase 6 live architecture (6C/6D delivered; 6E–6F pending)
 
 - **Execution gates (6C delivered):** `ExecutionMode::Network` (`mode =
   "network"`) is in `ophydra-core`; configuration supports top-level
@@ -283,25 +296,29 @@ rendered from the stored `AuditResult` without re-executing anything.
   breaker on `ErrorCategory::RateLimited` (mapped to `skipped` plus
   `rate_limited`), finalizing pending attempts for that endpoint without
   launching them. No stealth/evasion/proxies.
-- **Static crate `ophydra-net`** will also hold built-in live adapters,
-  registered statically in `ophydra-cli` in Phase 6D–6E; it becomes the eighth
-  published crate when live mode ships (first publication with a temporary
-  maintainer token registered/deleted). `ophydra-core` stays free of
+- **Static crate `ophydra-net`:** holds the runtime plus built-in `http`/`ssh`
+  adapters registered statically in `ophydra-cli`; it becomes the eighth
+  published crate when live mode is published (first publication with a
+  temporary maintainer token registered/deleted). `ophydra-core` stays free of
   Tokio/network/TLS dependencies and `ophydra-engine` keeps orchestration,
   deadlines, cancellation and panic isolation. No dynamic plugins.
-- **Credentials:** user-supplied single credentials, local user/password files
-  or pair files (password via file/stdin, not argv by default), lazy bounded
-  streaming product, optional deduplication, stop on first success; no bundled
-  lists/downloads/`nsr` transforms. Secrets never persist; config snapshots and
-  findings are redacted, live replay is disabled in the MVP and
-  `--show-credentials` is explicit ephemeral output.
-- **TLS/SSH:** `rustls` with verification always enabled, pinned
-  `webpki-roots`, optional per-target `ca_file`, no insecure verifier; pure-Rust
-  SSH client (evaluated under dependency review, no FFI/unsafe).
-- **Protocol waves:** wave 1 `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh`;
-  wave 2 `ftp`, `smb`, `rdp`, database protocols. Each adapter requires its own
-  review, live metadata, classification tests, conformance and loopback/lab
-  tests before activation.
+- **Credentials (6D partial):** `Credential` in core with redacted
+  `Debug`/`Display`, non-serializable; `CheckRequest.credential` plus
+  `ExecutionContext.network_scope`; `Engine::run_with_credential` and
+  `requires_credential` validation; CLI `run --user <USER> --password-file
+  <PATH>` loads one explicit password file (no argv passwords, no multi-line
+  list yet). Phase 6E adds streaming user/password/pair sources, lazy product
+  and `--show-credentials`; no bundled lists/downloads/`nsr` transforms.
+  Secrets never persist; live replay is disabled.
+- **TLS/SSH (6D delivered):** `rustls` with verification always enabled,
+  pinned `webpki-roots`, optional per-target `ca_file`, no insecure verifier;
+  pure-Rust `russh` SSH password auth with required host-key verification
+  (`known_hosts_file` and/or `server_fingerprint`), no FFI/unsafe in Ophydra.
+- **Protocol waves:** wave 1 `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh`
+  delivered in `ophydra-net` with loopback tests; wave 2 `ftp`, `smb`, `rdp`,
+  database protocols remain future (each adapter requires its own review, live
+  metadata, classification tests, conformance and loopback/lab tests before
+  activation).
 - **Lab (Phase 6B delivered):** repository `lab/` Compose uses standard images
   (`python:3.12-alpine`, `alpine:3.20`) and synthetic credentials on loopback
   host ports (`127.0.0.1:8080` HTTP Basic/Form GET/POST, `127.0.0.1:2222` SSH);
@@ -389,8 +406,11 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - `sanitize_text` replaces control characters, masks URL userinfo and
   sensitive `key=value` / `key: value` assignments, and truncates to 512
   characters.
-- Current releases never store, load or transmit real credentials; live mode
-  credential handling remains pending Phase 6E under ADR 0014.
+- Credentials are runtime-only (`Credential` in `ophydra-core::credentials`,
+  redacted `Debug`/`Display`) and never serialized into configuration snapshots,
+  history, events or reports. Phase 6D CLI accepts a single `--user` +
+  `--password-file` (password file contents are not echoed or persisted); full
+  multi-credential streaming/display UX remains Phase 6E.
 
 ## Testing layout
 
@@ -399,8 +419,11 @@ never-started targets, `skipped`/`cancelled` on cancellation.
 - Engine integration tests with synthetic adapters and paused Tokio time:
   `crates/ophydra-engine/tests/engine.rs` (including network mode scope
   validation, per-endpoint serialization/pacing and rate-limit circuit breaker).
-- Network runtime tests: `crates/ophydra-net/tests/runtime.rs` cover loopback
-  authorization, TCP connect, denied/unsupported transports and error mapping.
+- Network runtime/adapter tests: `crates/ophydra-net/tests/runtime.rs` cover
+  loopback authorization, TCP connect, denied/unsupported transports and error
+  mapping; `crates/ophydra-net/tests/adapters.rs` runs loopback HTTP Basic/Form
+  mock servers, an in-process verified-TLS HTTP server (rcgen test CA) and an
+  in-process `russh` SSH server for password/host-key classification.
 - Simulator tests: `crates/ophydra-lab/tests/simulator.rs`.
 - Local live-mode lab (Phase 6B): `lab/` contains loopback-only Compose
   services for HTTP Basic/Form and SSH with synthetic fixtures, an optional
@@ -491,6 +514,9 @@ runner after publication when capacity permits. See ADR 0008 and
 | `clap_complete`, `clap_mangen` | cli | Shell completions and man page generation. |
 | `axum` (`http1`, `json`, `query`, `tokio`) | cli | Loopback-only read-only local HTTP server for dashboard/API/metrics (ADR 0013). |
 | `tower` (`util`, dev only) | cli tests | In-process `Router::oneshot` HTTP tests. |
+| `rustls` (`ring`, `tls12`), `tokio-rustls`, `webpki-roots` | net | Verified TLS transport with pinned roots, PEM CA loading via `rustls-pki-types` and optional `ca_file` (ADR 0011). |
+| `russh` (`ring` crypto features) | net | Pure-Rust SSH password authentication and host-key verification. |
+| `rcgen` (dev), `rand` (dev), `tempfile` (dev) | net tests | Local test CA/cert generation, deterministic/test SSH key generation, temp CA file. |
 | `toml` | cli (and core tests) | TOML configuration parsing and demo snapshot serialization. |
 | `rusqlite` (bundled) | store | Versioned SQLite persistence with embedded SQLite, no system library. |
 | `anyhow` | cli | Application-boundary error reporting. |

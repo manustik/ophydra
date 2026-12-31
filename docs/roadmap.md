@@ -76,16 +76,14 @@ external targets, persistence, API, dashboard, plugin loading.
 
 - ADR 0009: **Accepted and implemented** (metadata/versioning/conformance
   only).
-- ADR 0010: **Accepted as live authorization/scope gate design**; Phase 6C
-  implements network mode config/policy gates and engine scope enforcement;
-  live adapters are still pending.
-- ADR 0011: **Accepted as `rustls` design**; implementation pending Phase 6D.
-- ADR 0014: **Accepted as credential, pacing and laboratory policy**; Phase 6C
-  implements pacing and rate-limit circuit breaker; credential handling is
-  pending Phase 6E.
+- **ADR 0010: Accepted; Phase 6C/6D implemented** — network mode gates/scope
+  enforcement plus wave-1 HTTP/SSH adapters registered in the CLI.
+- **ADR 0011: Accepted and implemented in Phase 6D** — `rustls` TLS in
+  `ophydra-net` with verified roots and optional `ca_file`.
+- **ADR 0014: Accepted; Phase 6D implements single-credential runtime input**
+  (`--user` + `--password-file`), pacing and rate-limit circuit breaker;
+  multi-credential streaming/display UX remains Phase 6E.
 - ADR 0012 Stages 2-3: Proposed; no dynamic plugin loading active.
-- Current release binaries still contain no live adapters, outbound network/TLS
-  code or real credential handling; `ophydra-net` is not linked into the CLI.
 
 ## Phase 3 — Persistence and reporting (v0.3.0, delivered)
 
@@ -142,10 +140,10 @@ usage feedback.
   - OpenTelemetry integration and additional metrics.
   - Containerized test environments.
 
-## Phase 6 - Live auditing (Phase 6C foundation delivered; adapters/TLS/credentials pending)
+## Phase 6 - Live auditing (6C/6D delivered; 6E/6F pending)
 
-Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); **current release
-binaries remain simulation-only and do not link `ophydra-net`**:
+Decision package accepted on 2026-12-31 (ADR 0010/0011/0014); v0.8.0 adds
+opt-in live HTTP/SSH mode with single-credential runtime input:
 
 - **Authorization and scope:** `mode = "network"` requires
   `[authorization] confirmed = true`, a non-empty `[network_scope]` (hosts/CIDRs,
@@ -185,9 +183,11 @@ Implementation order:
    `[authorization]`/`[network_scope]` gates, engine mode/scope validation and
    per-endpoint pacing + `rate_limited` circuit breaker. TLS/adapters/credentials
    remain 6D–6E.
-4. **6D — Wave 1 adapters:** `rustls` TLS integration in `ophydra-net`, HTTP
-   (Basic/Form GET/POST) and SSH with conformance, classification tests and
-   lockout/cancellation tests (also registers built-in live adapters in CLI).
+4. **6D - Wave 1 adapters** (delivered in v0.8.0): `rustls` TLS integration in
+   `ophydra-net`, `http` (Basic/Form GET/POST HTTP/HTTPS) and `ssh` (pure-Rust
+   `russh`, required host-key verification), static registration in CLI,
+   single-credential `--user`/`--password-file` input, loopback tests. Full
+   credential streaming remains 6E.
 5. **6E — Credential engine and CLI:** streaming sources, `--authorized`,
    redaction, `--show-credentials`, history behavior.
 6. **6F — Hardening and benchmark:** fuzzing, `cargo deny`, lab benchmark vs

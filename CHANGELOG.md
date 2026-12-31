@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+Phase 6D — opt-in live HTTP/SSH adapters, `rustls` TLS verification and
+single-credential CLI execution.
+
+### Added
+
+- **`ophydra-net` TLS runtime:** `connect_tls` uses `rustls` 0.23 with the
+  `ring` provider, pinned `webpki-roots` plus optional per-target `ca_file`
+  (PEM), verification always enabled, no insecure verifier; added
+  `NetworkRuntimeError` variants for invalid transport, invalid CA and TLS
+  failures.
+- **`ophydra-net` HTTP adapter (`http`):** strict `HttpOptions` supporting
+  Basic and Form GET/POST, HTTP or HTTPS (`tls = true`, optional `ca_file`),
+  configurable path/field names and failure/success markers; safe HTTP/1.1
+  client with 16 KiB header / 64 KiB body limits, Content-Length/chunked/EOF
+  body handling, credential URL-encoding/Base64, and classification:
+  `200..399` accepted/`401/403` rejected for Basic; marker-based form
+  classification; `423/429` → `rate_limited`; `5xx` → `unavailable`;
+  malformed/ambiguous responses → `protocol`.
+- **`ophydra-net` SSH adapter (`ssh`):** password authentication using pure
+  Rust `russh` 0.67; requires host-key verification via `known_hosts_file`
+  and/or `server_fingerprint` (`SHA256:...`), rejects mismatch/malformed
+  fingerprints, uses scope-checked TCP connect and reports `rate_limited`/
+  `protocol`/`timeout`/`unavailable` errors without credentials.
+- **Core credential plumbing:** `Credential` type in
+  `ophydra-core::credentials` (redacted `Debug`/`Display`, non-serializable);
+  `CheckRequest.credential: Option<Credential>`;
+  `ExecutionContext.network_scope`; `ProtocolAdapter::requires_credential`
+  default method; `Engine::run_with_credential` and
+  `EngineError::CredentialRequired`.
+- **CLI:** `run --user <USER> --password-file <PATH>` loads a single explicit
+  credential for network mode (password via file, never argv; rejects
+  mismatch/empty/multi-line in 6D, with streaming multi-credential sources
+  coming in 6E); `ophydra` statically registers `http` and `ssh` alongside
+  `simulator`; network runs still require `--authorized`, scope and adapter
+  compatibility.
+- **Lab/docs:** `examples/network-http-lab.toml`, lab README Ophydra usage,
+  and updated architecture/roadmap/README/SECURITY/threat model/ADRs.
+- **Tests:** loopback HTTP Basic/Form classification and marker/length tests,
+  local TLS server with CA/verification-failure tests, local `russh` SSH
+  server password/host-key tests, core credential redaction tests, CLI
+  network-mode validation/gate/credential tests (including no password leak).
+
+### Changed
+
+- Workspace version and workspace path dependency versions bumped to `0.8.0`.
+- `ophydra-cli` now depends on `ophydra-net` (`publish = false` until the
+  eighth crate's first publication; release/crates.io publication requires a
+  temporary first-publish token per ADR 0014).
+- `ophydra-net` adds `rustls`, `tokio-rustls`, `webpki-roots`, `russh`,
+  `async-trait` and `serde` dependencies (PEM CA parsing uses
+  `rustls-pki-types`, avoiding the unmaintained `rustls-pemfile`); `deny.toml`
+  allows the reviewed `CDLA-Permissive-2.0` license for `webpki-roots`.
+- Updated `docs/architecture.md`, `docs/roadmap.md`, `docs/threat-model.md`,
+  `SECURITY.md`, `CONTRIBUTING.md`, `README.md`, `docs/decisions/0010`,
+  `0011`, `0014` and `lab/README.md`.
+
 ## [0.7.0] - 2026-12-31
 
 Phase 6 foundation: accepted live-mode decisions, local HTTP/SSH test lab and
@@ -488,7 +546,8 @@ Milestone 1: Core + Simulation Lab (simulation-only, no network access).
   protection, Dependabot alerts and security updates, and private vulnerability
   reporting.
 
-[Unreleased]: https://github.com/manustik/ophydra/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/manustik/ophydra/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/manustik/ophydra/releases/tag/v0.8.0
 [0.7.0]: https://github.com/manustik/ophydra/releases/tag/v0.7.0
 [0.6.1]: https://github.com/manustik/ophydra/releases/tag/v0.6.1
 [0.6.0]: https://github.com/manustik/ophydra/releases/tag/v0.6.0
